@@ -2,6 +2,7 @@ from datetime import timedelta
 from sqlalchemy import inspect, select, func
 from sqlalchemy.orm import Session
 from .database import engine, DB_FILE
+from .migrations import migrate_db
 from .models import (
     Base,
     Workspace,
@@ -119,6 +120,7 @@ def initialize(bind=engine):
             "Unexpected schema. Use a fresh DB_PATH or migrate the existing database."
         )
     Base.metadata.create_all(bind)
+    migrate_db(bind)
     with Session(bind) as db, db.begin():
         if db.scalar(select(Workspace.id).limit(1)) is None:
             seed(db)

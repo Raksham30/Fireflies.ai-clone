@@ -27,6 +27,10 @@ export interface Meeting {
   duration_seconds: number;
   source: string;
   visibility: "private" | "workspace";
+  ai_status?: string;
+  ai_provider?: string | null;
+  ai_model?: string | null;
+  ai_processed_at?: string | null;
   participants: Participant[];
 }
 
@@ -61,6 +65,12 @@ export interface TranscriptSegment {
   text: string;
 }
 
+export interface EvidenceItem {
+  text: string;
+  source_segment_id: number | null;
+  timestamp: number | null;
+}
+
 export interface MeetingSummary {
   id: number;
   meeting_id: number;
@@ -69,6 +79,21 @@ export interface MeetingSummary {
   key_points: string[];
   decisions: string[];
   is_ai_generated: boolean;
+  generation_source?: string;
+  key_points_evidence?: EvidenceItem[];
+  decisions_evidence?: EvidenceItem[];
+  topics?: string[];
+  open_questions?: EvidenceItem[];
+}
+
+export interface AIStatusResponse {
+  meeting_id: number;
+  status: string;
+  provider: string | null;
+  model: string | null;
+  processed_at: string | null;
+  can_regenerate: boolean;
+  error_message: string | null;
 }
 
 export interface MeetingChapter {

@@ -151,7 +151,30 @@ npm run build
 
 ---
 
-## Mocked / Placeholder Features & Phase 2
+## Phase 2A — AI-Powered Meeting Intelligence
+
+- **Groq Integration**: Uses the official `groq` Python SDK (`openai/gpt-oss-120b` by default) in `backend/app/services/ai/` to generate structured executive overviews, detailed summaries, timestamped key discussion points, confirmed decisions, topic-based chapters, topics, open questions, and contextual action items.
+- **Background Processing & Polling**: `POST /api/meetings` commits the meeting and transcript immediately (`ai_status="pending"`) and processes AI notes asynchronously via FastAPI `BackgroundTasks`. The frontend polls `GET /api/meetings/{id}/ai/status` until `"completed"` or `"fallback"`.
+- **Safe Regeneration**: `POST /api/meetings/{id}/ai/regenerate` (host-only) refreshes AI notes and chapters while preserving manual, edited, and completed tasks.
+- **Deterministic Fallback**: If `AI_ENABLED=false`, `GROQ_API_KEY` is missing, or Groq fails/times out/rate-limits, the app automatically falls back to `DeterministicSummaryService` (`ai_status="fallback"`).
+
+### Backend AI Environment Variables (`backend/.env`)
+
+- `AI_ENABLED=true` — Enable or disable Groq AI processing
+- `GROQ_API_KEY=` — Backend-only Groq API key (never expose to frontend)
+- `GROQ_MODEL=openai/gpt-oss-120b` — Configured Groq model
+- `GROQ_TIMEOUT_SECONDS=45` — Request timeout
+- `GROQ_MAX_RETRIES=2` — Bounded retries for transient errors
+
+### Non-Destructive Schema Extensions
+
+- `meetings`: `ai_status`, `ai_provider`, `ai_model`, `ai_processed_at`, `ai_error_code`
+- `summaries`: `generation_source`, `key_points_evidence`, `decisions_evidence`, `topics`, `open_questions`
+- `action_items`: `generation_source`, `source_segment_id`, `is_user_modified`
+
+---
+
+## Mocked / Placeholder Features & Future Phases
 
 - **Phase 1 Placeholders**: Real authentication/OAuth, live meeting bots, audio/video recording, Google Calendar/Gmail/Slack/Zoom integrations, billing/upgrades, Voice Agents, AI Apps, and Ask Fred chat responses.
 - **Reserved for Phase 2**: Groq LLM summarization & Q&A, global `Ctrl+K` FTS5 search, channel CRUD, VTT/JSON transcript import, and Markdown/PDF export.

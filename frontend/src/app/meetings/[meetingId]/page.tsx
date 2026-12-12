@@ -12,6 +12,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { EditMeetingModal } from "@/components/modals/edit-meeting-modal";
+import { RegenerateModal } from "@/components/modals/regenerate-modal";
 import { SimulatedPlayer } from "@/components/player/simulated-player";
 import { AvatarGroup } from "@/components/shared/avatar-group";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
@@ -21,9 +22,11 @@ import { TranscriptPanel } from "@/components/transcript/transcript-panel";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import {
   useMeeting,
+  useMeetingAIStatus,
   useMeetingChapters,
   useMeetingSummary,
   useMeetingTranscript,
+  useRegenerateAI,
 } from "@/hooks/use-meeting";
 import { useDeleteMeeting } from "@/hooks/use-meetings";
 import { usePlayer } from "@/hooks/use-player";
@@ -67,10 +70,13 @@ function MeetingDetailContent() {
   const { data: summary } = useMeetingSummary(meetingId);
   const { data: chapters = [] } = useMeetingChapters(meetingId);
   const { data: tasks = [] } = useMeetingTasks(meetingId);
+  const { data: aiStatus } = useMeetingAIStatus(meetingId);
+  const regenerateAI = useRegenerateAI(meetingId);
 
   const [mobileTab, setMobileTab] = useState<"notes" | "transcript">("notes");
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [regenerateOpen, setRegenerateOpen] = useState(false);
 
   // Draggable split pane percentage for desktop (left panel width %)
   const [leftPct, setLeftPct] = useState(42);
@@ -290,6 +296,8 @@ function MeetingDetailContent() {
             chapters={chapters}
             tasks={tasks}
             participants={meeting.participants}
+            aiStatus={aiStatus}
+            onOpenRegenerate={() => setRegenerateOpen(true)}
             onSeekToTime={(seconds) => {
               player.seek(seconds);
               setMobileTab("transcript");
@@ -340,6 +348,16 @@ function MeetingDetailContent() {
       <EditMeetingModal
         meeting={editOpen ? meeting : null}
         onClose={() => setEditOpen(false)}
+      />
+
+      <RegenerateModal
+        open={regenerateOpen}
+        isLoading={regenerateAI.isPending}
+        onCancel={() => setRegenerateOpen(false)}
+        onConfirm={async (extractActionItems) => {
+          await regenerateAI.mutateAsync(extractActionItems);
+          setRegenerateOpen(false);
+        }}
       />
 
       <ConfirmDialog

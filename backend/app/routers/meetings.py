@@ -1,7 +1,7 @@
 from datetime import date, datetime, time, timezone
 from typing import Literal
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from sqlalchemy.orm import Session
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response, status
+from sqlalchemy.orm import Session, sessionmaker
 from ..database import get_db
 from ..dependencies import CurrentUserContext, get_current_user
 from ..repositories.meeting_repository import (
@@ -12,6 +12,7 @@ from ..repositories.meeting_repository import (
     list_accessible_meetings,
 )
 from ..repositories.task_repository import list_accessible_tasks
+from ..schemas.ai import AIRegenerateRequest, AIStatusResponse, EvidenceItem
 from ..schemas.meeting import (
     MeetingCreate,
     MeetingListResponse,
@@ -21,6 +22,7 @@ from ..schemas.meeting import (
 from ..schemas.summary import ChapterOut, SummaryOut
 from ..schemas.task import TaskCreate, TaskOut
 from ..schemas.transcript import SegmentOut
+from ..services.ai import is_meeting_processing, process_meeting_intelligence
 from ..services.meeting_service import (
     create_meeting_with_transcript,
     delete_meeting_by_id,
@@ -113,6 +115,7 @@ def list_meetings(
 @router.post("", response_model=MeetingOut, status_code=status.HTTP_201_CREATED)
 def create_meeting(
     payload: MeetingCreate,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: CurrentUserContext = Depends(get_current_user),
 ) -> MeetingOut:
@@ -121,6 +124,14 @@ def create_meeting(
         payload,
         user_id=current_user.id,
         workspace_id=current_user.workspace_id,
+    )
+    sf = sessionmaker(db.get_bind(), expire_on_commit=False)
+    background_tasks.add_task(
+        process_meeting_intelligence,
+        meeting.id,
+        session_factory=sf,
+        is_regeneration=False,
+        extract_action_items=True,
     )
     return MeetingOut.model_validate(meeting)
 
@@ -178,6 +189,24 @@ def get_transcript(
     return [SegmentOut.model_validate(seg) for seg in segments]
 
 
+_ERROR_MESSAGES = {
+    "missing_api_key": "AI service is not configured; using automated extraction.",
+    "invalid_api_key": "AI credentials could not be verified; using automated extraction.",
+    "rate_limited": "AI service is temporarily busy; please try regenerating shortly.",
+    "timeout": "AI request timed out; please try regenerating shortly.",
+    "connection_error": "Could not reach AI service; using automated extraction.",
+    "transcript_too_long": "Transcript exceeded AI token budget; using automated extraction.",
+    "ai_disabled": "AI processing is disabled; using automated extraction.",
+    "regeneration_failed": "Could not refresh AI notes right now; previous notes were kept.",
+}
+
+
+def _to_evidence_list(raw: list[dict] | None) -> list[EvidenceItem]:
+    if not raw:
+        return []
+    return [EvidenceItem.model_validate(item) for item in raw]
+
+
 @router.get("/{meeting_id}/summary", response_model=SummaryOut)
 def get_summary(
     meeting_id: int,
@@ -191,7 +220,8 @@ def get_summary(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Summary not found for this meeting.",
         )
-    is_ai = not summary.overview.startswith("[Auto-extracted]")
+    gen_source = getattr(summary, "generation_source", "deterministic")
+    is_ai = gen_source == "groq"
     return SummaryOut(
         id=summary.id,
         meeting_id=summary.meeting_id,
@@ -200,6 +230,81 @@ def get_summary(
         key_points=summary.key_points,
         decisions=summary.decisions,
         is_ai_generated=is_ai,
+        generation_source=gen_source,
+        key_points_evidence=_to_evidence_list(summary.key_points_evidence),
+        decisions_evidence=_to_evidence_list(summary.decisions_evidence),
+        topics=summary.topics or [],
+        open_questions=_to_evidence_list(summary.open_questions),
+    )
+
+
+@router.get("/{meeting_id}/ai/status", response_model=AIStatusResponse)
+def get_ai_status(
+    meeting_id: int,
+    db: Session = Depends(get_db),
+    current_user: CurrentUserContext = Depends(get_current_user),
+) -> AIStatusResponse:
+    meeting = _require_meeting(db, meeting_id, current_user)
+    is_host = meeting.host_id == current_user.id
+    active = is_meeting_processing(meeting.id) or meeting.ai_status in (
+        "pending",
+        "processing",
+    )
+    err_msg = (
+        _ERROR_MESSAGES.get(meeting.ai_error_code, "AI processing fell back to automated notes.")
+        if meeting.ai_error_code
+        else None
+    )
+    return AIStatusResponse(
+        meeting_id=meeting.id,
+        status=meeting.ai_status,
+        provider=meeting.ai_provider,
+        model=meeting.ai_model,
+        processed_at=meeting.ai_processed_at,
+        can_regenerate=is_host and not active,
+        error_message=err_msg,
+    )
+
+
+@router.post("/{meeting_id}/ai/regenerate", response_model=AIStatusResponse)
+def regenerate_ai_notes(
+    meeting_id: int,
+    payload: AIRegenerateRequest,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    current_user: CurrentUserContext = Depends(get_current_user),
+) -> AIStatusResponse:
+    meeting = _require_meeting(db, meeting_id, current_user)
+    if meeting.host_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the meeting host can regenerate AI notes.",
+        )
+    if is_meeting_processing(meeting.id) or meeting.ai_status == "processing":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="AI notes are already being generated for this meeting.",
+        )
+
+    meeting.ai_status = "processing"
+    meeting.ai_error_code = None
+    db.commit()
+
+    sf = sessionmaker(db.get_bind(), expire_on_commit=False)
+    background_tasks.add_task(
+        process_meeting_intelligence,
+        meeting.id,
+        session_factory=sf,
+        is_regeneration=True,
+        extract_action_items=payload.extract_action_items,
+    )
+    return AIStatusResponse(
+        meeting_id=meeting.id,
+        status="processing",
+        provider=meeting.ai_provider,
+        model=meeting.ai_model,
+        processed_at=meeting.ai_processed_at,
+        can_regenerate=False,
     )
 
 

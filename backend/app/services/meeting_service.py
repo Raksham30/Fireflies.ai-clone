@@ -1,10 +1,9 @@
 from fastapi import HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
-from ..models import Chapter, Meeting, Participant, Segment, Summary, Task
+from ..models import Meeting, Participant, Segment
 from ..repositories.meeting_repository import get_accessible_meeting
 from ..schemas.meeting import MeetingCreate, MeetingUpdate
-from .summary_service import default_summary_service
 from .transcript_parser import TranscriptParseError, parse_transcript
 
 
@@ -42,7 +41,7 @@ def create_meeting_with_transcript(
     user_id: int,
     workspace_id: int,
 ) -> Meeting:
-    """Parse transcript, persist meeting + segments + summary + chapters + tasks in one transaction."""
+    """Parse transcript and persist meeting + segments in one short transaction (AI runs async)."""
     try:
         parsed = parse_transcript(payload.raw_transcript)
     except TranscriptParseError as exc:
@@ -50,8 +49,6 @@ def create_meeting_with_transcript(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=str(exc),
         ) from exc
-
-    notes = default_summary_service.generate(payload.title, parsed.segments)
 
     try:
         participants = _resolve_participants(
@@ -67,6 +64,7 @@ def create_meeting_with_transcript(
             duration_seconds=parsed.duration_seconds,
             source=payload.source,
             visibility=payload.visibility,
+            ai_status="pending",
             participants=participants,
         )
         db.add(meeting)
@@ -80,37 +78,6 @@ def create_meeting_with_transcript(
                     start_time=seg.start_time,
                     end_time=seg.end_time,
                     text=seg.text,
-                )
-            )
-
-        db.add(
-            Summary(
-                meeting_id=meeting.id,
-                overview=notes.overview,
-                summary=notes.summary,
-                key_points=notes.key_points,
-                decisions=notes.decisions,
-            )
-        )
-
-        for ch in notes.chapters:
-            db.add(
-                Chapter(
-                    meeting_id=meeting.id,
-                    title=ch.title,
-                    description=ch.description,
-                    start_time=ch.start_time,
-                    end_time=ch.end_time,
-                )
-            )
-
-        for item in notes.action_items:
-            db.add(
-                Task(
-                    meeting_id=meeting.id,
-                    title=item.title,
-                    assignee_name=item.assignee_name,
-                    is_completed=False,
                 )
             )
 

@@ -29,6 +29,8 @@ def create_meeting_task(
         assignee_name=payload.assignee_name,
         due_date=payload.due_date,
         is_completed=False,
+        generation_source="manual",
+        is_user_modified=False,
     )
     db.add(task)
     db.commit()
@@ -56,6 +58,7 @@ def update_task_by_id(
     data = payload.model_dump(exclude_unset=True)
     for key, value in data.items():
         setattr(task, key, value)
+    task.is_user_modified = True
 
     db.commit()
     db.refresh(task)

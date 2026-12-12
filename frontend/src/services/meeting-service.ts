@@ -1,5 +1,6 @@
 import { apiFetch } from "./api-client";
 import type {
+  AIStatusResponse,
   Meeting,
   MeetingChapter,
   MeetingCreatePayload,
@@ -64,5 +65,19 @@ export const meetingService = {
 
   getChapters(meetingId: number): Promise<MeetingChapter[]> {
     return apiFetch<MeetingChapter[]>(`/meetings/${meetingId}/chapters`);
+  },
+
+  getAIStatus(meetingId: number): Promise<AIStatusResponse> {
+    return apiFetch<AIStatusResponse>(`/meetings/${meetingId}/ai/status`);
+  },
+
+  regenerateAI(
+    meetingId: number,
+    extractActionItems: boolean
+  ): Promise<AIStatusResponse> {
+    return apiFetch<AIStatusResponse>(`/meetings/${meetingId}/ai/regenerate`, {
+      method: "POST",
+      body: JSON.stringify({ extract_action_items: extractActionItems }),
+    });
   },
 };

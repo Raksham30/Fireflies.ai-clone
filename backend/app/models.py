@@ -63,6 +63,11 @@ class Meeting(Base):
     duration_seconds: Mapped[int]
     visibility: Mapped[str] = mapped_column(default="private")
     source: Mapped[str] = mapped_column(default="upload")
+    ai_status: Mapped[str] = mapped_column(default="completed")
+    ai_provider: Mapped[str | None] = mapped_column(default=None)
+    ai_model: Mapped[str | None] = mapped_column(default=None)
+    ai_processed_at: Mapped[datetime | None] = mapped_column(default=None)
+    ai_error_code: Mapped[str | None] = mapped_column(default=None)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
     participants: Mapped[list[Participant]] = relationship(
@@ -137,6 +142,11 @@ class Summary(Base):
     summary: Mapped[str]
     key_points: Mapped[list[str]] = mapped_column(JSON)
     decisions: Mapped[list[str]] = mapped_column(JSON)
+    generation_source: Mapped[str] = mapped_column(default="deterministic")
+    key_points_evidence: Mapped[list[dict] | None] = mapped_column(JSON, default=None)
+    decisions_evidence: Mapped[list[dict] | None] = mapped_column(JSON, default=None)
+    topics: Mapped[list[str] | None] = mapped_column(JSON, default=None)
+    open_questions: Mapped[list[dict] | None] = mapped_column(JSON, default=None)
 
 
 class Task(Base):
@@ -147,6 +157,9 @@ class Task(Base):
     assignee_name: Mapped[str | None]
     due_date: Mapped[date | None]
     is_completed: Mapped[bool] = mapped_column(default=False)
+    generation_source: Mapped[str] = mapped_column(default="manual")
+    source_segment_id: Mapped[int | None] = mapped_column(default=None)
+    is_user_modified: Mapped[bool] = mapped_column(default=False)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     __table_args__ = (
         Index("meeting_tasks", "meeting_id", "is_completed"),

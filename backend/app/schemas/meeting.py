@@ -23,6 +23,10 @@ class MeetingOut(BaseModel):
     duration_seconds: int
     source: str
     visibility: str
+    ai_status: str = "completed"
+    ai_provider: str | None = None
+    ai_model: str | None = None
+    ai_processed_at: UTCDatetime | None = None
     participants: list[ParticipantOut] = Field(default_factory=list)
 
 

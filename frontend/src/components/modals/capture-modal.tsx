@@ -430,6 +430,10 @@ function CaptureModalInner({
                 {createMeeting.error.message}
               </div>
             )}
+
+            <p className="text-[12px] text-[#858585]">
+              Transcript text is analyzed by the configured AI service to generate summaries, chapters, and action items.
+            </p>
           </div>
 
           {/* Sticky Footer */}
