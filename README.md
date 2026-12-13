@@ -1,211 +1,294 @@
-# Fireflies.ai Clone — TechNova Meeting Workspace (Phase 1)
+# Fireflies Clone — Meeting Notes & Transcription Platform
 
-A full-stack meeting transcription, recap, and action-item workspace built with **Next.js (App Router, TypeScript, Tailwind CSS, TanStack Query)** and **FastAPI (Python 3.12, SQLAlchemy 2.0, SQLite)**.
+A full-stack meeting workspace for finding decisions, reviewing conversations and tracking follow-up work. Import a transcript, open a recap and jump from a decision or an Ask Fred citation to the exact moment it was discussed.
 
----
+Built as an independent implementation of the Fireflies.ai post-meeting experience using **Next.js, TypeScript, FastAPI and SQLite**.
 
-## Phase 1 Implemented Features
+[Quick start](#quick-start) · [Try the demo](#try-the-demo) · [Architecture](#architecture) · [Database](#database) · [API overview](#api-overview) · [Testing](#testing) · [Deployment](#deployment)
 
-- **Fireflies Dark Application Shell**: Fixed 62px primary icon rail (`#0D0D0D`), dynamic secondary sidebar (`#101010`), dismissible promotional banner, top navigation bar with free meetings counter, notifications, and purple **Capture** dropdown.
-- **Home, Daily Brief, Meeting Prep, Integrations & Settings**: Matches the Fireflies dark UI, including `"How can I help you today?"` composer, four integration cards (with functional **Upload recording** trigger), Daily Brief empty state, and Meeting Prep empty state.
-- **Meetings Library (`/meetings`)**:
-  - Database-backed scopes: **My Meetings**, **All Meetings**, **Hosted by me**, **Shared with me**, and **Uploads**.
-  - Combined server-side search (title, participant name, transcript text), participant filter, date range filter, and newest/oldest sorting with debounced requests and pagination.
-  - Collapsible right-side **Ask Fred** panel with **My action items** shortcut.
-- **Capture & Meeting Creation**:
-  - `.txt` file upload (drag-and-drop or browse via browser File API), pasted transcript, or manual entry.
-  - Deterministic backend transcript parser supporting `[MM:SS] Speaker: text`, `MM:SS Speaker: text`, `[HH:MM:SS] Speaker: text`, `Speaker: text`, and plain text.
-  - Atomic single-transaction creation of meeting, participants, transcript segments, deterministic summary/key points/decisions, chapters, and extracted action items.
-- **Meeting Detail Workspace (`/meetings/[meetingId]`)**:
-  - **Simulated Media Player**: Play/pause, seek bar, ±10s skip, replay, and speed selector (`0.5x`–`2x`) driven by `performance.now()` + `requestAnimationFrame`.
-  - **Interactive Transcript**: Speaker avatars/colors, clickable timestamps, binary-search (`O(log n)`) active segment highlighting, auto-scroll with manual scroll pause & return-to-position, and case-insensitive search with match navigation.
-  - **Notes, Chapters & Action Items**: Persisted summary, clickable chapters that seek playback, and full CRUD for meeting action items.
-- **Task Manager (`/tasks`)**: Centralized task list across all accessible meetings, synchronized with Meeting Detail via shared TanStack Query keys.
+> **Demo scope** — The workspace opens with a default account and sample meetings. Playback uses a simulated clock synchronized with the transcript. The application does not record calls or transcribe audio. Use fictional data in a shared deployment.
 
----
+## Features
 
-## Technology Stack
+| Area | What you can do |
+| --- | --- |
+| Meeting library | Browse hosted, shared and uploaded meetings. Search by title, participant or transcript text, filter by date and sort by recency. |
+| Transcript | Click a speaker turn to seek, drag the timeline to follow the conversation, change playback speed and navigate highlighted search matches. |
+| Meeting notes | Review an overview, decisions, chapters, topics and open questions. Edit the notes or regenerate them from the transcript. |
+| Action items | Assign owners and due dates, edit tasks and track completion from both the recap and Task Manager. |
+| Ask Fred | Ask questions about one meeting, a channel or the workspace. Open cited passages directly from the answer. |
+| Organization | Group meetings into channels, add tags, save favorites and annotate individual transcript segments with comments and highlights. |
+| Search and export | Use **Ctrl+K** or **Cmd+K** for workspace search. Download a TXT transcript, Markdown notes or a PDF recap. |
+| Analytics | Review meeting frequency, task completion and estimated speaker participation. Switch between light, dark and system themes. |
 
-- **Frontend**: Next.js 16 (App Router), React 19, TypeScript (strict), Tailwind CSS v4, TanStack Query, React Hook Form + Zod, Lucide React, Sonner, date-fns.
-- **Backend**: FastAPI, Uvicorn, Pydantic v2, SQLAlchemy 2.0, SQLite.
+## Quick start
 
----
+Use Python 3.12, a Node.js version compatible with the Next.js dependency in `frontend/package.json`, npm and Git. The commands below start from the repository root. SQLite runs inside the backend process and needs no separate server.
 
-## Project Structure
+### 1. Start the backend
 
-```text
-Fireflies/
-├── backend/
-│   ├── app/
-│   │   ├── main.py                  # FastAPI app, CORS, health, router mounting
-│   │   ├── database.py              # SQLite engine, PRAGMA foreign_keys=ON, SessionLocal
-│   │   ├── models.py                # SQLAlchemy 2.0 ORM models
-│   │   ├── library.py               # visible_meetings() workspace & access query
-│   │   ├── dependencies.py          # Simulated current-user dependency (User 1)
-│   │   ├── setup_db.py              # Idempotent schema creation & TechNova seed data
-│   │   ├── samples.py               # 8 seeded meetings & 8 TechNova users
-│   │   ├── routers/                 # users.py, meetings.py, tasks.py
-│   │   ├── schemas/                 # Pydantic request/response contracts
-│   │   ├── repositories/            # Database queries (meeting_repository, task_repository)
-│   │   └── services/                # transcript_parser, summary_service, meeting_service, task_service
-│   ├── data/fireflies.db            # Local SQLite database (gitignored)
-│   ├── tests/                       # Isolated unit & API tests
-│   ├── test_db.py                   # Starter database integrity & visibility tests
-│   ├── requirements.txt
-│   └── .env.example
-├── frontend/
-│   ├── src/
-│   │   ├── app/                     # App Router pages (/, /meetings, /meetings/[meetingId], /tasks, /daily-brief, /meeting-prep, /integrations, /settings)
-│   │   ├── components/              # Layout, modals, player, transcript, summary, assistant, shared
-│   │   ├── hooks/                   # usePlayer, useMeetings, useMeeting, useTasks, useCurrentUser, useTranscriptSearch
-│   │   ├── services/                # Centralized Fetch API client & domain services
-│   │   ├── providers/               # QueryClientProvider, Toaster, global modal state
-│   │   ├── types/                   # TypeScript interfaces matching snake_case API
-│   │   └── lib/                     # Formatting, speaker colors, binary search
-│   ├── .env.example
-│   ├── .env.local
-│   └── package.json
-├── docs/
-│   └── PHASE_1_EXPLANATION.md       # Beginner-friendly architecture & interview guide
-└── README.md
-```
-
----
-
-## Data Model & Relationships
-
-- `users` and `workspaces` join through `workspace_members`. The meeting host must be a member of the meeting workspace.
-- `participants` may be internal workspace users (`user_id`) or external attendees. `meeting_participants` records attendance (attendance alone grants no read access).
-- `meetings` controls `host_id` and `visibility` (`private` or `workspace`). `meeting_access` grants explicit read access to shared users. `app/library.py` (`visible_meetings`) enforces access for all reads.
-- `transcript_segments` and `chapters` store half-open intervals `[start_time, end_time)` in whole seconds.
-- `summaries` has a 1-to-1 relationship with `meetings` (`key_points` and `decisions` stored as JSON lists).
-- `action_items` belongs to `meetings` with `ON DELETE CASCADE`.
-- Demo counts in seeded TechNova workspace: All `8`, My `6`, Hosted `4`, Shared `2`, Uploads `2`.
-
----
-
-## Setup & Running Locally
-
-### 1. Backend Setup
-
-From the project root (`Fireflies/`):
+**Windows PowerShell**
 
 ```powershell
-# Run existing database setup/tests if needed
-.\backend\.venv\Scripts\python.exe -m pip install -r .\backend\requirements.txt
 cd backend
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
 .\.venv\Scripts\python.exe -m app.setup_db
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000
 ```
 
-- API Base URL: `http://localhost:8000/api`
-- Swagger Docs: `http://localhost:8000/api/docs`
+**macOS or Linux**
 
-### 2. Frontend Setup
+```bash
+cd backend
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+test -f .env || cp .env.example .env
+python -m app.setup_db
+python -m uvicorn app.main:app --reload --port 8000
+```
 
-```powershell
+Verify that [the health endpoint](http://localhost:8000/api/health) returns `{"status":"ok"}`. The default database path is `backend/data/fireflies.db`. The initialization script creates the schema and seeds a fresh workspace.
+
+### 2. Configure and start the frontend
+
+Open a second terminal at the repository root. Create `frontend/.env.local` with the following value.
+
+```dotenv
+NEXT_PUBLIC_API_BASE_URL=http://localhost:8000/api
+```
+
+```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
-- Frontend URL: `http://localhost:3000`
-- `frontend/.env.local` contains `NEXT_PUBLIC_API_BASE_URL=http://localhost:8000/api`.
+Open [http://localhost:3000](http://localhost:3000) and choose **Meetings → All Meetings** to browse the sample conversations.
 
----
+### 3. Enable AI features (optional)
 
-## API Overview
+You can explore the meeting library, player, editing, search and exports without a Groq key. To enable model-generated notes and Ask Fred answers, create a key in the [Groq Console](https://console.groq.com/keys), update `backend/.env` and restart FastAPI.
 
-- `GET /api/health` — Health check
-- `GET /api/users/me` — Current simulated user (Raksham Sharma, TechNova Admin)
-- `GET /api/meetings` — List visible meetings (`scope`, `source`, `search`, `participant`, `start_date`, `end_date`, `sort`, `page`, `page_size`)
-- `POST /api/meetings` — Create meeting from raw transcript (atomic transaction)
-- `GET /api/meetings/{meeting_id}` — Meeting metadata
-- `PATCH /api/meetings/{meeting_id}` — Edit meeting metadata (host-only)
-- `DELETE /api/meetings/{meeting_id}` — Delete meeting & cascade children (host-only)
-- `GET /api/meetings/{meeting_id}/transcript` — Ordered transcript segments
-- `GET /api/meetings/{meeting_id}/summary` — Meeting summary
-- `GET /api/meetings/{meeting_id}/chapters` — Ordered chapters
-- `GET /api/meetings/{meeting_id}/tasks` — Meeting action items
-- `POST /api/meetings/{meeting_id}/tasks` — Create action item
-- `GET /api/tasks` — All accessible tasks (`status=all|pending|completed`)
-- `PATCH /api/tasks/{task_id}` — Update/complete/reopen task
-- `DELETE /api/tasks/{task_id}` — Delete task
+| Variable | Location | Example or purpose |
+| --- | --- | --- |
+| `DB_PATH` | Backend | `data/fireflies.db` for local use or an absolute path on a mounted volume |
+| `AI_ENABLED` | Backend | `true` to enable AI processing or `false` for offline testing |
+| `GROQ_API_KEY` | Backend | Private API key used by the server |
+| `GROQ_MODEL` | Backend | `openai/gpt-oss-120b` for an account with access to this model |
+| `NEXT_PUBLIC_API_BASE_URL` | Frontend | Public FastAPI base URL including `/api` |
 
----
+When AI is enabled, the backend sends transcript content or retrieved passages to Groq. Keep the API key out of frontend variables, committed files and logs. If initial generation fails, the application can produce rule-based notes. Ask Fred requires provider access for generated answers.
+
+## Try the demo
+
+To test the complete workflow, choose **Capture → Paste transcript**, name the meeting **Release review** and paste the following sample.
+
+```text
+[00:00] Maya Chen: Should we release the dashboard to every customer on Monday?
+[00:08] Alex Morgan: Support can cover a small pilot. A full release would need another week.
+[00:16] Maya Chen: Agreed. We will start with a 10 percent pilot on Monday.
+[00:24] Alex Morgan: I will send the pilot checklist by December 18, 2026.
+[00:32] Maya Chen: Who will review the support tickets? Let's decide that tomorrow.
+```
+
+1. Open the recap and search the transcript for **pilot**. Click **00:16** and confirm the player seeks to Maya’s decision.
+2. Drag the timeline to **00:25**. Alex’s commitment should be highlighted.
+3. With AI enabled, ask Fred **“Did the team approve a full release?”** The answer should identify the 10% pilot and link back to the decision.
+4. Complete the checklist task in Task Manager. Reopen the meeting and verify its completion status.
+5. Edit a transcript line in your own meeting. Check the updated text in global search and the downloaded TXT file. Review the outdated-notes warning before regenerating.
+
+### Supported transcript formats
+
+| Format | Input |
+| --- | --- |
+| TXT | Speaker turns with optional timestamps, or plain text with estimated timing |
+| WebVTT | A `WEBVTT` file with timed cues and optional speaker labels |
+| JSON | A `segments` array containing speaker names, start and end times in seconds, and text |
+
+<details>
+<summary>Example JSON transcript</summary>
+
+```json
+{
+  "segments": [
+    {
+      "speaker_name": "Maya Chen",
+      "start_time": 0,
+      "end_time": 8,
+      "text": "Should we release the dashboard to every customer on Monday?"
+    },
+    {
+      "speaker_name": "Alex Morgan",
+      "start_time": 8,
+      "end_time": 16,
+      "text": "Support can cover a small pilot."
+    }
+  ]
+}
+```
+
+</details>
+
+## Architecture
+
+```mermaid
+flowchart TD
+    UI["Next.js workspace"] --> API["FastAPI routes and validation"]
+    API --> Meetings["Meeting and task services"]
+    API --> Fred["Ask Fred"]
+    Meetings --> Parser["Transcript parser"]
+    Parser --> DB[("SQLite via SQLAlchemy")]
+    Meetings --> DB
+    Meetings --> Notes["Notes generation"]
+    Notes --> DB
+    Fred --> Facts["SQL facts and FTS5 retrieval"]
+    Facts --> DB
+    Facts --> Context["Ranked evidence and segment IDs"]
+    Context --> Model["Groq"]
+    Notes --> Model
+    Model --> Validation["Validated notes and citations"]
+    Validation --> DB
+```
+
+| Layer | Implementation |
+| --- | --- |
+| Interface | Next.js App Router, React, TypeScript and Tailwind CSS |
+| Client data | TanStack Query for fetching, caching and refreshing related views after edits |
+| API | FastAPI and Pydantic for request validation and response schemas |
+| Persistence | SQLAlchemy and SQLite with foreign keys, migrations and a full-text index |
+| AI and retrieval | Groq, SQLite FTS5, BM25 ranking and structured SQL queries |
+| Reports | ReportLab for PDF generation, plus Markdown and plain-text exports |
+
+### How playback stays synchronized
+
+The player and transcript share a playback position measured in seconds. Clicking a transcript segment or chapter updates that position. During playback, binary search over ordered start times identifies the active segment in O(log n) time. Editing a speaker or sentence preserves the segment ID and timing, so annotations and deep links still point to the same part of the meeting.
+
+### How notes and edits interact
+
+The backend saves the meeting and transcript before requesting AI-generated notes. This lets users read the transcript while generation runs. The backend validates structured output and resolves evidence references against stored segments.
+
+A transcript correction marks existing notes as potentially outdated. Regeneration checks for newer edits before saving, so a slow response cannot silently replace a more recent correction. If regeneration fails, the previous notes remain available.
+
+### How Ask Fred retrieves evidence
+
+1. Resolve which meetings the current user can access within the selected scope.
+2. Use SQL for facts such as task status and meeting counts. Use SQLite FTS5 with BM25 ranking for relevant passages.
+3. Supply the question and selected evidence to Groq. Validate returned citation identifiers against those sources.
+4. Resolve a citation to a meeting, segment and timestamp so the user can inspect the original statement.
+
+The search index lives in SQLite. This keeps deployment simple and avoids an additional embedding service. Keyword retrieval can miss paraphrases with little vocabulary in common.
+
+## Database
+
+The schema separates workspace membership, meeting attendance and access. A participant can appear in a transcript without having a workspace account. Hosts can edit their meeting metadata, transcript and notes. Explicit sharing and workspace visibility determine which other meetings are readable.
+
+| Tables | Responsibility |
+| --- | --- |
+| `users`, `workspaces`, `workspace_members` | Accounts, workspace membership and roles |
+| `meetings`, `meeting_access` | Host, visibility, recording metadata, AI processing state and explicit read grants |
+| `participants`, `meeting_participants` | Participant identities and the many-to-many meeting roster |
+| `transcript_segments`, `chapters` | Speaker turns and topic intervals linked to each meeting |
+| `summaries`, `action_items` | One recap per meeting and multiple tasks with owners, due dates and completion status |
+| `channels`, `meeting_channels`, `tags`, `meeting_tags` | Many-to-many organization without duplicating meeting records |
+| `user_favorites`, `transcript_highlights`, `transcript_comments` | Saved meetings and segment annotations |
+| `chat_sessions`, `chat_messages`, `chat_citations` | Conversation history and references to supporting evidence |
+| `search_index` | SQLite FTS5 virtual table shared by global search and Ask Fred |
+
+### Core relationships
+
+```mermaid
+erDiagram
+    WORKSPACES ||--o{ WORKSPACE_MEMBERS : includes
+    USERS ||--o{ WORKSPACE_MEMBERS : joins
+    WORKSPACE_MEMBERS ||--o{ MEETINGS : hosts
+    MEETINGS ||--o{ MEETING_ACCESS : grants
+    USERS ||--o{ MEETING_ACCESS : receives
+    MEETINGS ||--o{ MEETING_PARTICIPANTS : has
+    PARTICIPANTS ||--o{ MEETING_PARTICIPANTS : attends
+    MEETINGS ||--|{ TRANSCRIPT_SEGMENTS : contains
+    MEETINGS ||--o| SUMMARIES : summarizes
+    MEETINGS ||--o{ CHAPTERS : organizes
+    MEETINGS ||--o{ ACTION_ITEMS : tracks
+    TRANSCRIPT_SEGMENTS ||--o{ TRANSCRIPT_COMMENTS : has
+    TRANSCRIPT_SEGMENTS ||--o{ TRANSCRIPT_HIGHLIGHTS : has
+```
+
+## API overview
+
+All paths below are relative to `/api`. The table covers the main workflows. Request and response fields use snake_case.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/health`, `/users/me` | Check the service and load the demo user |
+| GET, POST | `/meetings` | List accessible meetings or create one from a transcript |
+| GET, PATCH, DELETE | `/meetings/{id}` | Read, update or delete a meeting |
+| GET | `/meetings/{id}/transcript` | Retrieve ordered speaker turns |
+| PATCH | `/meetings/{id}/transcript/{segment_id}` | Correct speaker attribution or text |
+| GET, PATCH | `/meetings/{id}/summary` | Read or manually edit notes |
+| GET | `/meetings/{id}/chapters` | Retrieve chapter boundaries |
+| GET | `/meetings/{id}/ai/status` | Check generation progress |
+| POST | `/meetings/{id}/ai/regenerate` | Request fresh notes |
+| GET | `/tasks` | List tasks across accessible meetings |
+| GET, POST | `/meetings/{id}/tasks` | List or create meeting tasks |
+| PATCH, DELETE | `/tasks/{id}` | Update, complete, reopen or delete a task |
+| GET | `/search?q=pilot` | Find matching content across accessible meetings |
+| GET, POST | `/chats`, `/channels` | List or create conversations and channels |
+| POST | `/chats/{id}/messages` | Ask a question in a conversation |
+| GET | `/meetings/{id}/export/{format}` | Download `txt`, `markdown` or `pdf` |
+
+Example requests against the local API:
+
+```bash
+curl "http://localhost:8000/api/meetings?scope=all&sort=newest&page=1&page_size=10"
+curl "http://localhost:8000/api/search?q=pilot"
+```
 
 ## Testing
 
-```powershell
-# Backend tests (isolated temporary SQLite databases)
-cd backend
-.\.venv\Scripts\python.exe -m unittest -v
-.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+Run the backend suite from `backend/` with the virtual environment activated. The tests use temporary databases to isolate changes from the demo workspace.
 
-# Frontend checks
-cd frontend
+```bash
+python -m unittest -v
+```
+
+Run the frontend checks from `frontend/`.
+
+```bash
 npx tsc --noEmit
 npm run lint
 npm run build
+npm run start
 ```
 
----
+For an end-to-end check, follow [Try the demo](#try-the-demo), restart the backend and reopen the meeting. Confirm edits and task completion persist. Repeat with AI disabled to check that transcript playback, search and editing remain available.
 
-## Phase 2A — AI-Powered Meeting Intelligence
+## Deployment
 
-- **Groq Integration**: Uses the official `groq` Python SDK (`openai/gpt-oss-120b` by default) in `backend/app/services/ai/` to generate structured executive overviews, detailed summaries, timestamped key discussion points, confirmed decisions, topic-based chapters, topics, open questions, and contextual action items.
-- **Background Processing & Polling**: `POST /api/meetings` commits the meeting and transcript immediately (`ai_status="pending"`) and processes AI notes asynchronously via FastAPI `BackgroundTasks`. The frontend polls `GET /api/meetings/{id}/ai/status` until `"completed"` or `"fallback"`.
-- **Safe Regeneration**: `POST /api/meetings/{id}/ai/regenerate` (host-only) refreshes AI notes and chapters while preserving manual, edited, and completed tasks.
-- **Deterministic Fallback**: If `AI_ENABLED=false`, `GROQ_API_KEY` is missing, or Groq fails/times out/rate-limits, the app automatically falls back to `DeterministicSummaryService` (`ai_status="fallback"`).
+The repository supports separate frontend and backend services. A suitable configuration uses Vercel for the Next.js app and Railway for FastAPI with a persistent volume.
 
-### Backend AI Environment Variables (`backend/.env`)
+| Setting | Frontend | Backend |
+| --- | --- | --- |
+| Service root | `frontend/` | `backend/` |
+| Install | `npm ci` | `python -m pip install -r requirements.txt` |
+| Build | `npm run build` | No frontend build required |
+| Runtime configuration | `NEXT_PUBLIC_API_BASE_URL=https://<backend-domain>/api` | `DB_PATH=/data/fireflies.db` and optional Groq variables |
+| Health check | Open the workspace | `/api/health` |
 
-- `AI_ENABLED=true` — Enable or disable Groq AI processing
-- `GROQ_API_KEY=` — Backend-only Groq API key (never expose to frontend)
-- `GROQ_MODEL=openai/gpt-oss-120b` — Configured Groq model
-- `GROQ_TIMEOUT_SECONDS=45` — Request timeout
-- `GROQ_MAX_RETRIES=2` — Bounded retries for transient errors
+Mount a persistent volume at `/data` and use a single backend instance. Run database initialization and migrations after the volume is mounted. For a shell-based start command with a platform-provided port:
 
-### Non-Destructive Schema Extensions
+```bash
+python -m app.setup_db && python -m uvicorn app.main:app --host 0.0.0.0 --port "$PORT"
+```
 
-- `meetings`: `ai_status`, `ai_provider`, `ai_model`, `ai_processed_at`, `ai_error_code`
-- `summaries`: `generation_source`, `key_points_evidence`, `decisions_evidence`, `topics`, `open_questions`
-- `action_items`: `generation_source`, `source_segment_id`, `is_user_modified`
+Allow the deployed frontend origin in FastAPI’s CORS configuration. Set the public API URL before building the frontend. After deployment, create a test meeting and restart the backend to confirm the volume retains changes.
 
----
+## Assumptions and limitations
 
-## Phase 2B, 2C & 2D Features
-
-- **Phase 2B — Ask Fred AI Assistant & RAG**: Workspace-wide, category-scoped, channel-scoped, and meeting-specific AI chat powered by SQLite FTS5 + BM25 + deterministic SQL facts, with persistent chat history (`chat_sessions`, `chat_messages`, `chat_citations`) and clickable timestamp citations (`/meetings/{id}?segment=...&t=...`).
-- **Phase 2C — Global Search & Organization**: `Ctrl+K` / `Cmd+K` global FTS5 search, functional Channels CRUD (`channels`, `meeting_channels`), per-user Favorites (`user_favorites`), Meeting Tags (`tags`, `meeting_tags`), segment-level Transcript Highlights (`transcript_highlights`), and Transcript Comments (`transcript_comments`).
-- **Phase 2D — Exports, Analytics, Themes & Formats**: TXT, Markdown, and multi-page ReportLab PDF exports; Speaker Analytics tab & Workspace Analytics (`/analytics`); Dark/Light/System theme switching; `.vtt` and `.json` transcript uploads with downloadable templates.
-
----
-
-## Transcript & Summary Editing
-
-- **Inline Transcript Segment Editing** (`PATCH /api/meetings/{meeting_id}/transcript/{segment_id}`, host-only):
-  - Hover over a transcript segment and click the Pencil icon to edit `speaker_name` and `text` inline (auto-resizing textarea, `Ctrl+Enter` to save, `Escape` to cancel).
-  - Optional unchecked-by-default `"Apply this speaker correction to all matching segments"` checkbox with explicit confirmation before bulk renaming.
-  - Preserves segment `id`, `meeting_id`, `start_time`, `end_time`, playback sync, highlights, comments, and citation IDs in-place.
-  - Pauses playback, disables click-to-seek/playback shortcuts, and pauses auto-scroll while editing.
-  - Marks `ai_notes_outdated = true` and `transcript_updated_at`, displays a subtle `"The transcript has changed since these notes were generated."` banner with `"Regenerate notes"`, and atomically re-indexes SQLite FTS5.
-- **Manual AI Summary Editing** (`PATCH /api/meetings/{meeting_id}/summary`, host-only):
-  - Click `"Edit Notes"` to edit `overview`, `summary`, `key_points`, `decisions`, `topics`, and `open_questions` with add/remove controls and unsaved-changes confirmation.
-  - Supports partial updates; preserves citations for unchanged items and clears/unlinks citations for modified text while rejecting cross-meeting `source_segment_id` references (`422`).
-  - Tracks manual edits (`is_manually_edited`, `edited_at`, `edited_by`), displays a subtle `"Edited"` badge, warns in the regenerate modal before overwriting manual edits, preserves manual edits if AI regeneration fails, and skips stale concurrent AI writes if `transcript_updated_at` or `summary.edited_at` is newer than the job start time.
-  - Synchronizes SQLite FTS5, Ask Fred retrieval, global search, and TXT/Markdown/PDF exports.
-
-### Additional Schema Columns (Non-Destructive Migration)
-
-- `meetings`: `ai_notes_outdated`, `transcript_updated_at`
-- `transcript_segments`: `is_edited`, `edited_at`, `edited_by`
-- `summaries`: `is_manually_edited`, `edited_at`, `edited_by`
-
----
-
-## Mocked / Placeholder Features
-
-- **Coming Soon Previews**: Real authentication/OAuth, live meeting bots, live audio/video recording, Google Calendar/Gmail/Slack/Zoom/Teams live connectors, billing/upgrades, Voice Agents, AI Apps, and Daily Brief / Meeting Prep live feeds.
-
-See [docs/FINAL_FEATURE_CHECKLIST.md](docs/FINAL_FEATURE_CHECKLIST.md) and `docs/PHASE_2B_EXPLANATION.md`, `docs/PHASE_2C_EXPLANATION.md`, `docs/PHASE_2D_EXPLANATION.md` for full details.
+- The demo uses a shared account. Visitors may see or change the same data. Real authentication, private team collaboration and billing are outside the demo scope.
+- Live meeting bots, audio capture, speech recognition and external integrations are placeholders. The player simulates time over imported text.
+- Speaker statistics are estimates derived from transcript intervals. Untimestamped text also uses estimated timing.
+- Generated notes and answers can omit or misinterpret details. Use the linked transcript passages to verify decisions and deadlines.
+- SQLite is intended for a single-instance deployment with modest write concurrency. Keep the database and environment files out of version control.
