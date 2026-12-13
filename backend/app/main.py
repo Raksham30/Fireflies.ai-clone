@@ -55,12 +55,16 @@ if "http://127.0.0.1:3000" not in allowed_origins:
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=allowed_origins,
+    allow_origins=[
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "https://fireflies-ai-clone-nu.vercel.app", 
+        
+    ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
 
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(_request: Request, _exc: Exception) -> JSONResponse:
