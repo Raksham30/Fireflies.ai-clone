@@ -4,11 +4,13 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, R
 from sqlalchemy.orm import Session, sessionmaker
 from ..database import get_db
 from ..dependencies import CurrentUserContext, get_current_user
+from ..models import Segment, Summary
 from ..repositories.meeting_repository import (
     get_accessible_meeting,
     get_meeting_chapters,
     get_meeting_segments,
     get_meeting_summary,
+    get_meetings_metadata_maps,
     list_accessible_meetings,
 )
 from ..repositories.task_repository import list_accessible_tasks
@@ -19,15 +21,16 @@ from ..schemas.meeting import (
     MeetingOut,
     MeetingUpdate,
 )
-from ..schemas.summary import ChapterOut, SummaryOut
+from ..schemas.summary import ChapterOut, SummaryEvidenceUpdate, SummaryOut, SummaryUpdate
 from ..schemas.task import TaskCreate, TaskOut
-from ..schemas.transcript import SegmentOut
+from ..schemas.transcript import SegmentOut, SegmentUpdate
 from ..services.ai import is_meeting_processing, process_meeting_intelligence
 from ..services.meeting_service import (
     create_meeting_with_transcript,
     delete_meeting_by_id,
     update_meeting_metadata,
 )
+from ..services.retrieval.search_index import index_meeting
 from ..services.task_service import create_meeting_task
 
 router = APIRouter(prefix="/meetings", tags=["meetings"])
@@ -68,12 +71,29 @@ def _require_meeting(db: Session, meeting_id: int, user: CurrentUserContext):
     return meeting
 
 
+def _serialize_meetings(db: Session, meetings: list, user_id: int) -> list[MeetingOut]:
+    favs, tags_map, channels_map = get_meetings_metadata_maps(
+        db, [m.id for m in meetings], user_id=user_id
+    )
+    out: list[MeetingOut] = []
+    for m in meetings:
+        item = MeetingOut.model_validate(m)
+        item.is_favorite = m.id in favs
+        item.tags = tags_map.get(m.id, [])
+        item.channel_ids = channels_map.get(m.id, [])
+        out.append(item)
+    return out
+
+
 @router.get("", response_model=MeetingListResponse)
 def list_meetings(
     search: str | None = Query(default=None),
     participant: str | None = Query(default=None),
     start_date: str | None = Query(default=None),
     end_date: str | None = Query(default=None),
+    favorites_only: bool = Query(default=False),
+    tag: str | None = Query(default=None),
+    channel_id: int | None = Query(default=None),
     sort: Literal["newest", "oldest"] = Query(default="newest"),
     scope: Literal["all", "my", "hosted", "shared"] = Query(default="all"),
     source: str | None = Query(default=None),
@@ -100,12 +120,15 @@ def list_meetings(
         participant=participant,
         start_date=start_dt,
         end_date=end_dt,
+        favorites_only=favorites_only,
+        tag=tag,
+        channel_id=channel_id,
         sort=sort,
         page=page,
         page_size=page_size,
     )
     return MeetingListResponse(
-        items=[MeetingOut.model_validate(item) for item in items],
+        items=_serialize_meetings(db, items, current_user.id),
         total=total,
         page=page,
         page_size=page_size,
@@ -143,7 +166,7 @@ def get_meeting(
     current_user: CurrentUserContext = Depends(get_current_user),
 ) -> MeetingOut:
     meeting = _require_meeting(db, meeting_id, current_user)
-    return MeetingOut.model_validate(meeting)
+    return _serialize_meetings(db, [meeting], current_user.id)[0]
 
 
 @router.patch("/{meeting_id}", response_model=MeetingOut)
@@ -189,6 +212,67 @@ def get_transcript(
     return [SegmentOut.model_validate(seg) for seg in segments]
 
 
+@router.patch("/{meeting_id}/transcript/{segment_id}", response_model=SegmentOut)
+def update_transcript_segment(
+    meeting_id: int,
+    segment_id: int,
+    payload: SegmentUpdate,
+    db: Session = Depends(get_db),
+    current_user: CurrentUserContext = Depends(get_current_user),
+) -> SegmentOut:
+    meeting = _require_meeting(db, meeting_id, current_user)
+    if meeting.host_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the meeting host can edit transcript segments.",
+        )
+
+    segment = (
+        db.query(Segment)
+        .filter(Segment.id == segment_id, Segment.meeting_id == meeting_id)
+        .first()
+    )
+    if segment is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Transcript segment not found for this meeting.",
+        )
+
+    now = datetime.now(timezone.utc)
+    old_speaker = segment.speaker_name
+    segment.speaker_name = payload.speaker_name
+    segment.text = payload.text
+    segment.is_edited = True
+    segment.edited_at = now
+    segment.edited_by = current_user.id
+
+    if payload.apply_to_all_matching_speaker and old_speaker != payload.speaker_name:
+        (
+            db.query(Segment)
+            .filter(
+                Segment.meeting_id == meeting_id,
+                Segment.id != segment.id,
+                Segment.speaker_name == old_speaker,
+            )
+            .update(
+                {
+                    "speaker_name": payload.speaker_name,
+                    "is_edited": True,
+                    "edited_at": now,
+                    "edited_by": current_user.id,
+                },
+                synchronize_session=False,
+            )
+        )
+
+    meeting.ai_notes_outdated = True
+    meeting.transcript_updated_at = now
+    index_meeting(db, meeting_id)
+    db.commit()
+    db.refresh(segment)
+    return SegmentOut.model_validate(segment)
+
+
 _ERROR_MESSAGES = {
     "missing_api_key": "AI service is not configured; using automated extraction.",
     "invalid_api_key": "AI credentials could not be verified; using automated extraction.",
@@ -207,19 +291,7 @@ def _to_evidence_list(raw: list[dict] | None) -> list[EvidenceItem]:
     return [EvidenceItem.model_validate(item) for item in raw]
 
 
-@router.get("/{meeting_id}/summary", response_model=SummaryOut)
-def get_summary(
-    meeting_id: int,
-    db: Session = Depends(get_db),
-    current_user: CurrentUserContext = Depends(get_current_user),
-) -> SummaryOut:
-    _require_meeting(db, meeting_id, current_user)
-    summary = get_meeting_summary(db, meeting_id)
-    if summary is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Summary not found for this meeting.",
-        )
+def _build_summary_out(meeting_ai_outdated: bool, summary: Summary) -> SummaryOut:
     gen_source = getattr(summary, "generation_source", "deterministic")
     is_ai = gen_source == "groq"
     return SummaryOut(
@@ -235,7 +307,133 @@ def get_summary(
         decisions_evidence=_to_evidence_list(summary.decisions_evidence),
         topics=summary.topics or [],
         open_questions=_to_evidence_list(summary.open_questions),
+        is_manually_edited=bool(getattr(summary, "is_manually_edited", False)),
+        edited_at=getattr(summary, "edited_at", None),
+        edited_by=getattr(summary, "edited_by", None),
+        ai_notes_outdated=bool(meeting_ai_outdated),
     )
+
+
+def _resolve_updated_evidence(
+    items: list[str | SummaryEvidenceUpdate],
+    existing_raw: list[dict] | None,
+    seg_time_map: dict[int, int],
+) -> tuple[list[str], list[dict]]:
+    existing_by_text: dict[str, dict] = {}
+    for ev in existing_raw or []:
+        if isinstance(ev, dict) and isinstance(ev.get("text"), str):
+            existing_by_text[ev["text"].strip().lower()] = ev
+
+    texts: list[str] = []
+    evidence_dicts: list[dict] = []
+    for item in items:
+        if isinstance(item, SummaryEvidenceUpdate):
+            text = item.text
+            seg_id = item.source_segment_id
+            if seg_id is not None:
+                if seg_id not in seg_time_map:
+                    raise HTTPException(
+                        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                        detail=f"Segment {seg_id} does not belong to this meeting.",
+                    )
+                ts = seg_time_map[seg_id]
+            else:
+                ts = None
+            texts.append(text)
+            evidence_dicts.append(
+                {"text": text, "source_segment_id": seg_id, "timestamp": ts}
+            )
+        else:
+            cleaned = item.strip()
+            if not cleaned:
+                continue
+            prev = existing_by_text.get(cleaned.lower())
+            if prev and prev.get("source_segment_id") in seg_time_map:
+                seg_id = prev["source_segment_id"]
+                ts = seg_time_map[seg_id]
+            else:
+                seg_id = None
+                ts = None
+            texts.append(cleaned)
+            evidence_dicts.append(
+                {"text": cleaned, "source_segment_id": seg_id, "timestamp": ts}
+            )
+    return texts, evidence_dicts
+
+
+@router.get("/{meeting_id}/summary", response_model=SummaryOut)
+def get_summary(
+    meeting_id: int,
+    db: Session = Depends(get_db),
+    current_user: CurrentUserContext = Depends(get_current_user),
+) -> SummaryOut:
+    meeting = _require_meeting(db, meeting_id, current_user)
+    summary = get_meeting_summary(db, meeting_id)
+    if summary is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Summary not found for this meeting.",
+        )
+    return _build_summary_out(meeting.ai_notes_outdated, summary)
+
+
+@router.patch("/{meeting_id}/summary", response_model=SummaryOut)
+def update_summary(
+    meeting_id: int,
+    payload: SummaryUpdate,
+    db: Session = Depends(get_db),
+    current_user: CurrentUserContext = Depends(get_current_user),
+) -> SummaryOut:
+    meeting = _require_meeting(db, meeting_id, current_user)
+    if meeting.host_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the meeting host can edit meeting notes.",
+        )
+
+    summary = get_meeting_summary(db, meeting_id)
+    if summary is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Summary not found for this meeting.",
+        )
+
+    segments = get_meeting_segments(db, meeting_id)
+    seg_time_map = {seg.id: seg.start_time for seg in segments}
+
+    if payload.overview is not None:
+        summary.overview = payload.overview
+    if payload.summary is not None:
+        summary.summary = payload.summary
+    if payload.key_points is not None:
+        kp_texts, kp_ev = _resolve_updated_evidence(
+            payload.key_points, summary.key_points_evidence, seg_time_map
+        )
+        summary.key_points = kp_texts
+        summary.key_points_evidence = kp_ev
+    if payload.decisions is not None:
+        dec_texts, dec_ev = _resolve_updated_evidence(
+            payload.decisions, summary.decisions_evidence, seg_time_map
+        )
+        summary.decisions = dec_texts
+        summary.decisions_evidence = dec_ev
+    if payload.topics is not None:
+        summary.topics = payload.topics
+    if payload.open_questions is not None:
+        _, oq_ev = _resolve_updated_evidence(
+            payload.open_questions, summary.open_questions, seg_time_map
+        )
+        summary.open_questions = oq_ev
+
+    now = datetime.now(timezone.utc)
+    summary.is_manually_edited = True
+    summary.edited_at = now
+    summary.edited_by = current_user.id
+
+    index_meeting(db, meeting_id)
+    db.commit()
+    db.refresh(summary)
+    return _build_summary_out(meeting.ai_notes_outdated, summary)
 
 
 @router.get("/{meeting_id}/ai/status", response_model=AIStatusResponse)

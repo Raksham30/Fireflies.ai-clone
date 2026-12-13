@@ -8,10 +8,14 @@ import {
   ExternalLink,
   MoreHorizontal,
   Pencil,
+  Star,
   Trash2,
 } from "lucide-react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { AvatarGroup } from "@/components/shared/avatar-group";
 import { SourceBadge } from "@/components/shared/source-icon";
+import { meetingKeys } from "@/hooks/use-meetings";
+import { organizationService } from "@/services/organization-service";
 import {
   formatDurationCompact,
   formatLocalDate,
@@ -32,8 +36,20 @@ export function MeetingRow({
   onEdit,
   onDelete,
 }: MeetingRowProps) {
+  const queryClient = useQueryClient();
   const [menuOpen, setMenuOpen] = useState(false);
   const isHost = meeting.host_id === currentUserId;
+
+  const toggleFav = useMutation({
+    mutationFn: () =>
+      organizationService.toggleFavorite(
+        meeting.id,
+        Boolean(meeting.is_favorite)
+      ),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: meetingKeys.all });
+    },
+  });
 
   const participantNames = meeting.participants.map((p) => p.name);
   const participantSummary =
@@ -52,13 +68,21 @@ export function MeetingRow({
         <SourceBadge source={meeting.source} />
 
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             <h3 className="truncate text-[16px] font-medium text-[#F5F5F5] group-hover:text-white">
               {meeting.title}
             </h3>
             <span className="hidden shrink-0 rounded bg-[#242424] px-2 py-0.5 text-[11px] font-medium capitalize text-[#A3A3A3] sm:inline-block">
               {meeting.source}
             </span>
+            {meeting.tags?.slice(0, 2).map((tag) => (
+              <span
+                key={tag}
+                className="hidden rounded-full bg-[#211B3D] px-2 py-0.5 text-[10px] font-medium text-[#C4B5FD] md:inline-block"
+              >
+                {tag}
+              </span>
+            ))}
           </div>
 
           <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-[#A3A3A3]">
@@ -80,10 +104,26 @@ export function MeetingRow({
         </div>
       </Link>
 
-      <div className="flex shrink-0 items-center gap-3">
+      <div className="flex shrink-0 items-center gap-2.5">
         <div className="hidden sm:block">
           <AvatarGroup participants={meeting.participants} maxVisible={3} />
         </div>
+
+        <button
+          type="button"
+          onClick={() => toggleFav.mutate()}
+          aria-label={meeting.is_favorite ? "Unstar meeting" : "Star meeting"}
+          className={`rounded-lg p-1.5 transition hover:bg-[#242424] ${
+            meeting.is_favorite
+              ? "text-amber-400"
+              : "text-[#6B6B6B] hover:text-[#F5F5F5]"
+          }`}
+        >
+          <Star
+            className="h-4 w-4"
+            fill={meeting.is_favorite ? "currentColor" : "none"}
+          />
+        </button>
 
         <div className="relative">
           <button

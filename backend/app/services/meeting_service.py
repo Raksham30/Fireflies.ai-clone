@@ -5,6 +5,7 @@ from ..models import Meeting, Participant, Segment
 from ..repositories.meeting_repository import get_accessible_meeting
 from ..schemas.meeting import MeetingCreate, MeetingUpdate
 from .transcript_parser import TranscriptParseError, parse_transcript
+from .retrieval.search_index import index_meeting, remove_meeting_from_index
 
 
 def _resolve_participants(
@@ -43,7 +44,7 @@ def create_meeting_with_transcript(
 ) -> Meeting:
     """Parse transcript and persist meeting + segments in one short transaction (AI runs async)."""
     try:
-        parsed = parse_transcript(payload.raw_transcript)
+        parsed = parse_transcript(payload.raw_transcript, payload.format)
     except TranscriptParseError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -81,6 +82,7 @@ def create_meeting_with_transcript(
                 )
             )
 
+        index_meeting(db, meeting.id)
         db.commit()
     except HTTPException:
         db.rollback()
@@ -129,6 +131,8 @@ def update_meeting_metadata(
     if payload.participants is not None:
         meeting.participants = _resolve_participants(db, payload.participants)
 
+    db.flush()
+    index_meeting(db, meeting.id)
     db.commit()
     db.refresh(meeting)
     return db.scalar(
@@ -160,5 +164,6 @@ def delete_meeting_by_id(
             detail="Only the meeting host can delete this meeting.",
         )
 
+    remove_meeting_from_index(db, meeting.id)
     db.delete(meeting)
     db.commit()

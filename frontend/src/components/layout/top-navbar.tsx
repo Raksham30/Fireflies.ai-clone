@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import {
   Bell,
   ChevronDown,
@@ -19,6 +19,7 @@ function getPageTitle(pathname: string): string {
   if (pathname.startsWith("/meetings/")) return "Meeting Recap";
   if (pathname.startsWith("/meetings")) return "Meetings";
   if (pathname.startsWith("/tasks")) return "Task Manager";
+  if (pathname.startsWith("/analytics")) return "Workspace Analytics";
   if (pathname.startsWith("/integrations")) return "Integrations";
   if (pathname.startsWith("/settings")) return "Settings";
   return "";
@@ -30,8 +31,7 @@ export function TopNavbar({
   onToggleMobileNav: () => void;
 }) {
   const pathname = usePathname();
-  const router = useRouter();
-  const { openCapture, openComingSoon } = useUIModals();
+  const { openCapture, openComingSoon, openGlobalSearch } = useUIModals();
   const [captureMenuOpen, setCaptureMenuOpen] = useState(false);
 
   const title = getPageTitle(pathname);
@@ -57,12 +57,16 @@ export function TopNavbar({
       <div className="flex items-center gap-2.5 sm:gap-3">
         <button
           type="button"
-          onClick={() => router.push("/meetings")}
-          title="Search meetings"
-          className="rounded-lg p-2 text-[#A3A3A3] transition hover:bg-[#1B1B1B] hover:text-[#F5F5F5]"
-          aria-label="Search meetings"
+          onClick={openGlobalSearch}
+          title="Search meetings (Ctrl+K)"
+          className="inline-flex items-center gap-2 rounded-lg border border-[#262626] bg-[#181818] px-2.5 py-1.5 text-xs text-[#A3A3A3] transition hover:border-[#3A3A3A] hover:text-[#F5F5F5]"
+          aria-label="Global Search"
         >
-          <Search className="h-4 w-4" />
+          <Search className="h-3.5 w-3.5" />
+          <span className="hidden md:inline">Search</span>
+          <kbd className="hidden rounded bg-[#242424] px-1.5 py-0.5 text-[10px] text-[#858585] lg:inline">
+            Ctrl K
+          </kbd>
         </button>
 
         <div className="hidden items-center gap-2 text-[13px] sm:flex">

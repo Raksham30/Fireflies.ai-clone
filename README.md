@@ -174,7 +174,38 @@ npm run build
 
 ---
 
-## Mocked / Placeholder Features & Future Phases
+## Phase 2B, 2C & 2D Features
 
-- **Phase 1 Placeholders**: Real authentication/OAuth, live meeting bots, audio/video recording, Google Calendar/Gmail/Slack/Zoom integrations, billing/upgrades, Voice Agents, AI Apps, and Ask Fred chat responses.
-- **Reserved for Phase 2**: Groq LLM summarization & Q&A, global `Ctrl+K` FTS5 search, channel CRUD, VTT/JSON transcript import, and Markdown/PDF export.
+- **Phase 2B — Ask Fred AI Assistant & RAG**: Workspace-wide, category-scoped, channel-scoped, and meeting-specific AI chat powered by SQLite FTS5 + BM25 + deterministic SQL facts, with persistent chat history (`chat_sessions`, `chat_messages`, `chat_citations`) and clickable timestamp citations (`/meetings/{id}?segment=...&t=...`).
+- **Phase 2C — Global Search & Organization**: `Ctrl+K` / `Cmd+K` global FTS5 search, functional Channels CRUD (`channels`, `meeting_channels`), per-user Favorites (`user_favorites`), Meeting Tags (`tags`, `meeting_tags`), segment-level Transcript Highlights (`transcript_highlights`), and Transcript Comments (`transcript_comments`).
+- **Phase 2D — Exports, Analytics, Themes & Formats**: TXT, Markdown, and multi-page ReportLab PDF exports; Speaker Analytics tab & Workspace Analytics (`/analytics`); Dark/Light/System theme switching; `.vtt` and `.json` transcript uploads with downloadable templates.
+
+---
+
+## Transcript & Summary Editing
+
+- **Inline Transcript Segment Editing** (`PATCH /api/meetings/{meeting_id}/transcript/{segment_id}`, host-only):
+  - Hover over a transcript segment and click the Pencil icon to edit `speaker_name` and `text` inline (auto-resizing textarea, `Ctrl+Enter` to save, `Escape` to cancel).
+  - Optional unchecked-by-default `"Apply this speaker correction to all matching segments"` checkbox with explicit confirmation before bulk renaming.
+  - Preserves segment `id`, `meeting_id`, `start_time`, `end_time`, playback sync, highlights, comments, and citation IDs in-place.
+  - Pauses playback, disables click-to-seek/playback shortcuts, and pauses auto-scroll while editing.
+  - Marks `ai_notes_outdated = true` and `transcript_updated_at`, displays a subtle `"The transcript has changed since these notes were generated."` banner with `"Regenerate notes"`, and atomically re-indexes SQLite FTS5.
+- **Manual AI Summary Editing** (`PATCH /api/meetings/{meeting_id}/summary`, host-only):
+  - Click `"Edit Notes"` to edit `overview`, `summary`, `key_points`, `decisions`, `topics`, and `open_questions` with add/remove controls and unsaved-changes confirmation.
+  - Supports partial updates; preserves citations for unchanged items and clears/unlinks citations for modified text while rejecting cross-meeting `source_segment_id` references (`422`).
+  - Tracks manual edits (`is_manually_edited`, `edited_at`, `edited_by`), displays a subtle `"Edited"` badge, warns in the regenerate modal before overwriting manual edits, preserves manual edits if AI regeneration fails, and skips stale concurrent AI writes if `transcript_updated_at` or `summary.edited_at` is newer than the job start time.
+  - Synchronizes SQLite FTS5, Ask Fred retrieval, global search, and TXT/Markdown/PDF exports.
+
+### Additional Schema Columns (Non-Destructive Migration)
+
+- `meetings`: `ai_notes_outdated`, `transcript_updated_at`
+- `transcript_segments`: `is_edited`, `edited_at`, `edited_by`
+- `summaries`: `is_manually_edited`, `edited_at`, `edited_by`
+
+---
+
+## Mocked / Placeholder Features
+
+- **Coming Soon Previews**: Real authentication/OAuth, live meeting bots, live audio/video recording, Google Calendar/Gmail/Slack/Zoom/Teams live connectors, billing/upgrades, Voice Agents, AI Apps, and Daily Brief / Meeting Prep live feeds.
+
+See [docs/FINAL_FEATURE_CHECKLIST.md](docs/FINAL_FEATURE_CHECKLIST.md) and `docs/PHASE_2B_EXPLANATION.md`, `docs/PHASE_2C_EXPLANATION.md`, `docs/PHASE_2D_EXPLANATION.md` for full details.

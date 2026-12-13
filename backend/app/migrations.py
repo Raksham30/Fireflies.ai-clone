@@ -10,6 +10,13 @@ _MIGRATIONS: dict[str, list[tuple[str, str]]] = {
         ("ai_model", "TEXT"),
         ("ai_processed_at", "DATETIME"),
         ("ai_error_code", "TEXT"),
+        ("ai_notes_outdated", "BOOLEAN NOT NULL DEFAULT 0"),
+        ("transcript_updated_at", "DATETIME"),
+    ],
+    "transcript_segments": [
+        ("is_edited", "BOOLEAN NOT NULL DEFAULT 0"),
+        ("edited_at", "DATETIME"),
+        ("edited_by", "INTEGER"),
     ],
     "summaries": [
         ("generation_source", "TEXT NOT NULL DEFAULT 'deterministic'"),
@@ -17,6 +24,9 @@ _MIGRATIONS: dict[str, list[tuple[str, str]]] = {
         ("decisions_evidence", "JSON"),
         ("topics", "JSON"),
         ("open_questions", "JSON"),
+        ("is_manually_edited", "BOOLEAN NOT NULL DEFAULT 0"),
+        ("edited_at", "DATETIME"),
+        ("edited_by", "INTEGER"),
     ],
     "action_items": [
         ("generation_source", "TEXT NOT NULL DEFAULT 'manual'"),
@@ -27,7 +37,12 @@ _MIGRATIONS: dict[str, list[tuple[str, str]]] = {
 
 
 def migrate_db(bind: Engine) -> None:
-    """Add Phase 2A columns to existing SQLite tables without dropping or resetting data."""
+    """Add Phase 2A/2B/2C tables and columns to SQLite without dropping or resetting data."""
+    from sqlalchemy.orm import Session
+    from .models import Base
+    from .services.retrieval.search_index import backfill_search_index_if_empty, ensure_fts5
+
+    Base.metadata.create_all(bind)
     with bind.begin() as conn:
         existing_tables = {
             row[0]
@@ -46,3 +61,7 @@ def migrate_db(bind: Engine) -> None:
                     conn.execute(
                         text(f"ALTER TABLE {table} ADD COLUMN {col_name} {col_ddl}")
                     )
+
+    if ensure_fts5(bind):
+        with Session(bind) as db, db.begin():
+            backfill_search_index_if_empty(db)

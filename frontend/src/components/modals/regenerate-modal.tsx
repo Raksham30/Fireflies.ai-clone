@@ -6,6 +6,7 @@ import { RefreshCw, X } from "lucide-react";
 interface RegenerateModalProps {
   open: boolean;
   isLoading: boolean;
+  hasManualEdits?: boolean;
   onConfirm: (extractActionItems: boolean) => void;
   onCancel: () => void;
 }
@@ -13,6 +14,7 @@ interface RegenerateModalProps {
 export function RegenerateModal({
   open,
   isLoading,
+  hasManualEdits = false,
   onConfirm,
   onCancel,
 }: RegenerateModalProps) {
@@ -60,6 +62,13 @@ export function RegenerateModal({
           will always be preserved.
         </p>
 
+        {hasManualEdits && (
+          <div className="mt-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2.5 text-[13px] text-amber-200">
+            These notes contain manual edits. Regenerating may replace your
+            changes.
+          </div>
+        )}
+
         <label className="mt-4 flex cursor-pointer items-center gap-2.5 rounded-lg border border-[#262626] bg-[#161616] px-3 py-2.5 text-[14px] text-[#E5E5E5]">
           <input
             type="checkbox"
@@ -86,7 +95,7 @@ export function RegenerateModal({
             className="inline-flex items-center gap-1.5 rounded-lg bg-[#713BEB] px-4 py-2 text-sm font-medium text-white transition hover:bg-[#814FF4] disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? "animate-spin" : ""}`} />
-            Regenerate
+            {hasManualEdits ? "Regenerate Notes" : "Regenerate"}
           </button>
         </div>
       </div>

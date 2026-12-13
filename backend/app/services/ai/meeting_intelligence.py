@@ -1,6 +1,7 @@
 """Meeting intelligence orchestrator with Groq AI, chunking, validation, and deterministic fallback."""
 
 import threading
+from datetime import datetime, timezone
 from pydantic import ValidationError
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, selectinload, sessionmaker
@@ -9,6 +10,7 @@ from ...models import Chapter, Meeting, Segment, Summary, Task, utcnow
 from ...schemas.ai import AIMeetingIntelligenceOutput
 from ..summary_service import default_summary_service
 from ..transcript_parser import ParsedSegment
+from ..retrieval.search_index import index_meeting
 from .groq_client import GroqClient, GroqClientError
 from .prompt_templates import (
     MERGE_SYSTEM_PROMPT,
@@ -195,6 +197,12 @@ def _persist_deterministic_fallback(
     meeting.ai_error_code = error_code
 
 
+def _as_utc(dt: datetime) -> datetime:
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
 def process_meeting_intelligence(
     meeting_id: int,
     *,
@@ -210,6 +218,7 @@ def process_meeting_intelligence(
     sf = session_factory or SessionLocal
     groq_client = client or GroqClient()
     prev_status = "completed"
+    job_started_at = utcnow()
 
     try:
         # Step 1: Read meeting snapshot & mark processing in a short transaction
@@ -277,6 +286,19 @@ def process_meeting_intelligence(
                 existing_summary = db.scalar(
                     select(Summary).where(Summary.meeting_id == meeting_id)
                 )
+                transcript_changed_during_job = (
+                    meeting.transcript_updated_at is not None
+                    and _as_utc(meeting.transcript_updated_at) > _as_utc(job_started_at)
+                )
+                summary_edited_during_job = (
+                    existing_summary is not None
+                    and existing_summary.edited_at is not None
+                    and _as_utc(existing_summary.edited_at) > _as_utc(job_started_at)
+                )
+                if transcript_changed_during_job or summary_edited_during_job:
+                    meeting.ai_status = prev_status
+                    return
+
                 if existing_summary is None:
                     existing_summary = Summary(
                         meeting_id=meeting_id,
@@ -289,6 +311,9 @@ def process_meeting_intelligence(
                         decisions_evidence=validated.decisions_evidence,
                         topics=validated.topics,
                         open_questions=validated.open_questions,
+                        is_manually_edited=False,
+                        edited_at=None,
+                        edited_by=None,
                     )
                     db.add(existing_summary)
                 else:
@@ -301,6 +326,9 @@ def process_meeting_intelligence(
                     existing_summary.decisions_evidence = validated.decisions_evidence
                     existing_summary.topics = validated.topics
                     existing_summary.open_questions = validated.open_questions
+                    existing_summary.is_manually_edited = False
+                    existing_summary.edited_at = None
+                    existing_summary.edited_by = None
 
                 db.execute(delete(Chapter).where(Chapter.meeting_id == meeting_id))
                 for ch in validated.chapters:
@@ -358,6 +386,7 @@ def process_meeting_intelligence(
                 meeting.ai_model = groq_client.config.model
                 meeting.ai_processed_at = utcnow()
                 meeting.ai_error_code = None
+                meeting.ai_notes_outdated = False
             else:
                 if is_regeneration:
                     # Preserve previous successful notes & tasks on regeneration failure
@@ -370,5 +399,6 @@ def process_meeting_intelligence(
                         segments=segments,
                         error_code=error_code,
                     )
+            index_meeting(db, meeting_id)
     finally:
         _release_meeting(meeting_id)

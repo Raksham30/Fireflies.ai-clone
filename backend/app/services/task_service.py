@@ -4,6 +4,7 @@ from ..models import Task
 from ..repositories.meeting_repository import get_accessible_meeting
 from ..repositories.task_repository import get_accessible_task
 from ..schemas.task import TaskCreate, TaskUpdate
+from .retrieval.search_index import index_meeting
 
 
 def create_meeting_task(
@@ -33,6 +34,8 @@ def create_meeting_task(
         is_user_modified=False,
     )
     db.add(task)
+    db.flush()
+    index_meeting(db, meeting.id)
     db.commit()
     db.refresh(task)
     return task
@@ -60,6 +63,8 @@ def update_task_by_id(
         setattr(task, key, value)
     task.is_user_modified = True
 
+    db.flush()
+    index_meeting(db, task.meeting_id)
     db.commit()
     db.refresh(task)
     return task
@@ -81,5 +86,8 @@ def delete_task_by_id(
             detail="Task not found.",
         )
 
+    mid = task.meeting_id
     db.delete(task)
+    db.flush()
+    index_meeting(db, mid)
     db.commit()

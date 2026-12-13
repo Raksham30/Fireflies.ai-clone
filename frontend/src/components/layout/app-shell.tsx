@@ -3,6 +3,8 @@
 import { Suspense, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { CaptureModal } from "@/components/modals/capture-modal";
+import { ChannelModal } from "@/components/modals/channel-modal";
+import { GlobalSearchModal } from "@/components/modals/global-search-modal";
 import { ComingSoonModal } from "@/components/shared/coming-soon-modal";
 import { PrimarySidebar } from "./primary-sidebar";
 import { PromoBanner } from "./promo-banner";
@@ -62,6 +64,8 @@ export function AppShell({ children }: { children: ReactNode }) {
       </div>
 
       <CaptureModal />
+      <ChannelModal />
+      <GlobalSearchModal />
       <ComingSoonModal />
     </div>
   );

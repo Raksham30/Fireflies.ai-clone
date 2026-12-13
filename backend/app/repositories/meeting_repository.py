@@ -2,7 +2,18 @@ from datetime import datetime
 from sqlalchemy import exists, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 from ..library import visible_meetings
-from ..models import Attendance, Chapter, Meeting, Participant, Segment, Summary
+from ..models import (
+    Attendance,
+    Chapter,
+    Meeting,
+    MeetingChannel,
+    MeetingTag,
+    Participant,
+    Segment,
+    Summary,
+    Tag,
+    UserFavorite,
+)
 
 
 def list_accessible_meetings(
@@ -16,6 +27,9 @@ def list_accessible_meetings(
     participant: str | None = None,
     start_date: datetime | None = None,
     end_date: datetime | None = None,
+    favorites_only: bool = False,
+    tag: str | None = None,
+    channel_id: int | None = None,
     sort: str = "newest",
     page: int = 1,
     page_size: int = 20,
@@ -25,6 +39,39 @@ def list_accessible_meetings(
 
     if source:
         query = query.where(func.lower(Meeting.source) == source.strip().lower())
+
+    if favorites_only:
+        query = query.where(
+            exists(
+                select(UserFavorite.meeting_id).where(
+                    UserFavorite.meeting_id == Meeting.id,
+                    UserFavorite.user_id == user_id,
+                )
+            )
+        )
+
+    if tag and tag.strip():
+        tag_lower = tag.strip().lower()
+        query = query.where(
+            exists(
+                select(MeetingTag.meeting_id)
+                .join(Tag, Tag.id == MeetingTag.tag_id)
+                .where(
+                    MeetingTag.meeting_id == Meeting.id,
+                    Tag.name_lower == tag_lower,
+                )
+            )
+        )
+
+    if channel_id is not None:
+        query = query.where(
+            exists(
+                select(MeetingChannel.meeting_id).where(
+                    MeetingChannel.meeting_id == Meeting.id,
+                    MeetingChannel.channel_id == channel_id,
+                )
+            )
+        )
 
     if search and search.strip():
         term = f"%{search.strip()}%"
@@ -128,3 +175,39 @@ def get_meeting_chapters(db: Session, meeting_id: int) -> list[Chapter]:
             .order_by(Chapter.start_time.asc())
         )
     )
+
+
+def get_meetings_metadata_maps(
+    db: Session, meeting_ids: list[int], *, user_id: int
+) -> tuple[set[int], dict[int, list[str]], dict[int, list[int]]]:
+    """Batch-load favorites, tags, and channel IDs without N+1 queries."""
+    if not meeting_ids:
+        return set(), {}, {}
+
+    favs = set(
+        db.scalars(
+            select(UserFavorite.meeting_id).where(
+                UserFavorite.user_id == user_id,
+                UserFavorite.meeting_id.in_(meeting_ids),
+            )
+        )
+    )
+
+    tags_map: dict[int, list[str]] = {mid: [] for mid in meeting_ids}
+    for mid, tname in db.execute(
+        select(MeetingTag.meeting_id, Tag.name)
+        .join(Tag, Tag.id == MeetingTag.tag_id)
+        .where(MeetingTag.meeting_id.in_(meeting_ids))
+        .order_by(Tag.name.asc())
+    ).all():
+        tags_map[mid].append(tname)
+
+    channels_map: dict[int, list[int]] = {mid: [] for mid in meeting_ids}
+    for mid, cid in db.execute(
+        select(MeetingChannel.meeting_id, MeetingChannel.channel_id).where(
+            MeetingChannel.meeting_id.in_(meeting_ids)
+        )
+    ).all():
+        channels_map[mid].append(cid)
+
+    return favs, tags_map, channels_map

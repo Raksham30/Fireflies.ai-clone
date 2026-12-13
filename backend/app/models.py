@@ -68,6 +68,8 @@ class Meeting(Base):
     ai_model: Mapped[str | None] = mapped_column(default=None)
     ai_processed_at: Mapped[datetime | None] = mapped_column(default=None)
     ai_error_code: Mapped[str | None] = mapped_column(default=None)
+    ai_notes_outdated: Mapped[bool] = mapped_column(default=False)
+    transcript_updated_at: Mapped[datetime | None] = mapped_column(default=None)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
     participants: Mapped[list[Participant]] = relationship(
@@ -122,6 +124,9 @@ class Segment(TimedRow, Base):
     __tablename__ = "transcript_segments"
     speaker_name: Mapped[str]
     text: Mapped[str]
+    is_edited: Mapped[bool] = mapped_column(default=False)
+    edited_at: Mapped[datetime | None] = mapped_column(default=None)
+    edited_by: Mapped[int | None] = mapped_column(default=None)
     __table_args__ = timing_rules()
 
 
@@ -147,6 +152,9 @@ class Summary(Base):
     decisions_evidence: Mapped[list[dict] | None] = mapped_column(JSON, default=None)
     topics: Mapped[list[str] | None] = mapped_column(JSON, default=None)
     open_questions: Mapped[list[dict] | None] = mapped_column(JSON, default=None)
+    is_manually_edited: Mapped[bool] = mapped_column(default=False)
+    edited_at: Mapped[datetime | None] = mapped_column(default=None)
+    edited_by: Mapped[int | None] = mapped_column(default=None)
 
 
 class Task(Base):
@@ -165,3 +173,139 @@ class Task(Base):
         Index("meeting_tasks", "meeting_id", "is_completed"),
         CheckConstraint("length(trim(title))>0"),
     )
+
+
+class Channel(Base):
+    __tablename__ = "channels"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    workspace_id: Mapped[int] = mapped_column(ForeignKey("workspaces.id"))
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    name: Mapped[str]
+    description: Mapped[str] = mapped_column(default="")
+    color: Mapped[str] = mapped_column(default="#713BEB")
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "name"),
+        CheckConstraint("length(trim(name))>0"),
+    )
+
+
+class MeetingChannel(Base):
+    __tablename__ = "meeting_channels"
+    meeting_id: Mapped[int] = parent_key(True)
+    channel_id: Mapped[int] = mapped_column(
+        ForeignKey("channels.id", ondelete="CASCADE"), primary_key=True
+    )
+
+
+class UserFavorite(Base):
+    __tablename__ = "user_favorites"
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    meeting_id: Mapped[int] = parent_key(True)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class Tag(Base):
+    __tablename__ = "tags"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    workspace_id: Mapped[int] = mapped_column(ForeignKey("workspaces.id"))
+    name: Mapped[str]
+    name_lower: Mapped[str]
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "name_lower"),
+        CheckConstraint("length(trim(name))>0"),
+    )
+
+
+class MeetingTag(Base):
+    __tablename__ = "meeting_tags"
+    meeting_id: Mapped[int] = parent_key(True)
+    tag_id: Mapped[int] = mapped_column(
+        ForeignKey("tags.id", ondelete="CASCADE"), primary_key=True
+    )
+
+
+class TranscriptHighlight(Base):
+    __tablename__ = "transcript_highlights"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    meeting_id: Mapped[int] = parent_key()
+    segment_id: Mapped[int] = mapped_column(
+        ForeignKey("transcript_segments.id", ondelete="CASCADE")
+    )
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    color: Mapped[str] = mapped_column(default="yellow")
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    __table_args__ = (
+        UniqueConstraint("segment_id", "user_id"),
+        Index("meeting_highlights_idx", "meeting_id", "user_id"),
+    )
+
+
+class TranscriptComment(Base):
+    __tablename__ = "transcript_comments"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    meeting_id: Mapped[int] = parent_key()
+    segment_id: Mapped[int] = mapped_column(
+        ForeignKey("transcript_segments.id", ondelete="CASCADE")
+    )
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    content: Mapped[str]
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
+    __table_args__ = (
+        Index("meeting_comments_idx", "meeting_id", "segment_id"),
+        CheckConstraint("length(trim(content))>0"),
+    )
+
+
+class ChatSession(Base):
+    __tablename__ = "chat_sessions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    workspace_id: Mapped[int] = mapped_column(ForeignKey("workspaces.id"))
+    title: Mapped[str] = mapped_column(default="New Chat")
+    context_type: Mapped[str] = mapped_column(default="global")
+    meeting_id: Mapped[int | None] = mapped_column(
+        ForeignKey("meetings.id", ondelete="SET NULL"), default=None
+    )
+    channel_id: Mapped[int | None] = mapped_column(
+        ForeignKey("channels.id", ondelete="SET NULL"), default=None
+    )
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
+    __table_args__ = (
+        Index("user_chats_idx", "user_id", "workspace_id", "updated_at"),
+    )
+
+
+class ChatMessage(Base):
+    __tablename__ = "chat_messages"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    session_id: Mapped[int] = mapped_column(
+        ForeignKey("chat_sessions.id", ondelete="CASCADE")
+    )
+    role: Mapped[str]
+    content: Mapped[str]
+    suggested_questions: Mapped[list[str] | None] = mapped_column(JSON, default=None)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    __table_args__ = (
+        CheckConstraint("role IN ('user','assistant')"),
+        Index("session_messages_idx", "session_id", "id"),
+    )
+
+
+class ChatCitation(Base):
+    __tablename__ = "chat_citations"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    message_id: Mapped[int] = mapped_column(
+        ForeignKey("chat_messages.id", ondelete="CASCADE")
+    )
+    meeting_id: Mapped[int] = parent_key()
+    meeting_title: Mapped[str]
+    segment_id: Mapped[int | None] = mapped_column(default=None)
+    timestamp: Mapped[int | None] = mapped_column(default=None)
+    speaker_name: Mapped[str | None] = mapped_column(default=None)
+    source_type: Mapped[str] = mapped_column(default="transcript")

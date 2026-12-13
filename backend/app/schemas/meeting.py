@@ -27,6 +27,9 @@ class MeetingOut(BaseModel):
     ai_provider: str | None = None
     ai_model: str | None = None
     ai_processed_at: UTCDatetime | None = None
+    is_favorite: bool = False
+    tags: list[str] = Field(default_factory=list)
+    channel_ids: list[int] = Field(default_factory=list)
     participants: list[ParticipantOut] = Field(default_factory=list)
 
 
@@ -42,6 +45,7 @@ class MeetingCreate(BaseModel):
     meeting_date: UTCDatetime
     participants: list[str] = Field(default_factory=list)
     raw_transcript: str = Field(..., min_length=1)
+    format: Literal["txt", "vtt", "json"] = "txt"
     source: str = Field(default="upload", min_length=1, max_length=50)
     visibility: Literal["private", "workspace"] = "private"
 

@@ -89,3 +89,55 @@ export function useRegenerateAI(meetingId: number) {
     },
   });
 }
+
+export function useUpdateSegment(meetingId: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      segmentId,
+      speaker_name,
+      text,
+      apply_to_all_matching_speaker,
+    }: {
+      segmentId: number;
+      speaker_name: string;
+      text: string;
+      apply_to_all_matching_speaker?: boolean;
+    }) =>
+      meetingService.updateSegment(meetingId, segmentId, {
+        speaker_name,
+        text,
+        apply_to_all_matching_speaker,
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: meetingKeys.transcript(meetingId) });
+      queryClient.invalidateQueries({ queryKey: meetingKeys.summary(meetingId) });
+      queryClient.invalidateQueries({ queryKey: meetingKeys.detail(meetingId) });
+      queryClient.invalidateQueries({ queryKey: ["meeting-analytics", meetingId] });
+      queryClient.invalidateQueries({ queryKey: ["global-search"] });
+      queryClient.invalidateQueries({ queryKey: ["chats"] });
+      toast.success("Transcript segment updated");
+    },
+    onError: (err: Error) => {
+      toast.error(err.message || "Failed to update transcript segment");
+    },
+  });
+}
+
+export function useUpdateSummary(meetingId: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: Parameters<typeof meetingService.updateSummary>[1]) =>
+      meetingService.updateSummary(meetingId, payload),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(meetingKeys.summary(meetingId), updated);
+      queryClient.invalidateQueries({ queryKey: meetingKeys.summary(meetingId) });
+      queryClient.invalidateQueries({ queryKey: ["global-search"] });
+      queryClient.invalidateQueries({ queryKey: ["chats"] });
+      toast.success("Meeting notes saved");
+    },
+    onError: (err: Error) => {
+      toast.error(err.message || "Failed to update meeting notes");
+    },
+  });
+}

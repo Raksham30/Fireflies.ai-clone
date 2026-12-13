@@ -8,7 +8,17 @@ from sqlalchemy.orm import Session
 from .database import engine
 from .migrations import migrate_db
 from .models import Meeting
-from .routers import meetings, tasks, users
+from .routers import (
+    analytics,
+    annotations,
+    channels,
+    chats,
+    exports,
+    meetings,
+    search,
+    tasks,
+    users,
+)
 
 
 @asynccontextmanager
@@ -68,3 +78,9 @@ def health_check() -> dict[str, str]:
 app.include_router(users.router, prefix="/api")
 app.include_router(meetings.router, prefix="/api")
 app.include_router(tasks.router, prefix="/api")
+app.include_router(chats.router, prefix="/api")
+app.include_router(search.router, prefix="/api")
+app.include_router(channels.router, prefix="/api")
+app.include_router(annotations.router, prefix="/api")
+app.include_router(exports.router, prefix="/api")
+app.include_router(analytics.router, prefix="/api")
