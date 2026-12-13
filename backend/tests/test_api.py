@@ -1,3 +1,4 @@
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -12,6 +13,13 @@ from app.setup_db import initialize
 
 class ApiTests(unittest.TestCase):
     def setUp(self):
+        prev_ai = os.environ.get("AI_ENABLED")
+        os.environ["AI_ENABLED"] = "false"
+        self.addCleanup(
+            lambda: os.environ.__setitem__("AI_ENABLED", prev_ai)
+            if prev_ai is not None
+            else os.environ.pop("AI_ENABLED", None)
+        )
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.engine = make_engine(Path(folder.name) / "api_test.db")

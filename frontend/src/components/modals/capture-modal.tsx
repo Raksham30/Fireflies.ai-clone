@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { FileText, Loader2, Plus, Trash2, Upload, X } from "lucide-react";
+import { Download, FileText, Loader2, Plus, Trash2, Upload, X } from "lucide-react";
 import { z } from "zod";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -11,14 +11,51 @@ import { useUIModals } from "@/providers/app-providers";
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 
+const SAMPLE_TEMPLATES: Record<"txt" | "vtt" | "json", { filename: string; content: string }> = {
+  txt: {
+    filename: "sample_transcript.txt",
+    content: `[00:00] Raksham Sharma: Welcome everyone. Let's review our deployment checklist.\n[00:15] Maya Chen: We agreed to roll out to 25% of workspaces on Monday.\n[00:32] Raksham Sharma: I will update the release notes by Friday.`,
+  },
+  vtt: {
+    filename: "sample_transcript.vtt",
+    content: `WEBVTT\n\n00:00.000 --> 00:15.000\n<v Raksham Sharma>Welcome everyone. Let's review our deployment checklist.</v>\n\n00:15.000 --> 00:32.000\n<v Maya Chen>We agreed to roll out to 25% of workspaces on Monday.</v>\n\n00:32.000 --> 00:48.000\n<v Raksham Sharma>I will update the release notes by Friday.</v>\n`,
+  },
+  json: {
+    filename: "sample_transcript.json",
+    content: JSON.stringify(
+      {
+        segments: [
+          {
+            speaker_name: "Raksham Sharma",
+            start_time: 0,
+            end_time: 15,
+            text: "Welcome everyone. Let's review our deployment checklist.",
+          },
+          {
+            speaker_name: "Maya Chen",
+            start_time: 15,
+            end_time: 32,
+            text: "We agreed to roll out to 25% of workspaces on Monday.",
+          },
+          {
+            speaker_name: "Raksham Sharma",
+            start_time: 32,
+            end_time: 48,
+            text: "I will update the release notes by Friday.",
+          },
+        ],
+      },
+      null,
+      2
+    ),
+  },
+};
+
 const captureSchema = z.object({
   title: z.string().trim().min(1, "Meeting title is required").max(255),
   meetingDate: z.string().min(1, "Date is required"),
   meetingTime: z.string().min(1, "Time is required"),
-  rawTranscript: z
-    .string()
-    .trim()
-    .min(1, "Transcript text is required"),
+  rawTranscript: z.string().trim().min(1, "Transcript text is required"),
 });
 
 type CaptureFormValues = z.infer<typeof captureSchema>;
@@ -55,6 +92,7 @@ function CaptureModalInner({
   const [activeTab, setActiveTab] = useState<"upload" | "paste" | "manual">(
     initialTab
   );
+  const [format, setFormat] = useState<"txt" | "vtt" | "json">("txt");
   const [participants, setParticipants] = useState<string[]>([
     "Raksham Sharma",
   ]);
@@ -108,8 +146,14 @@ function CaptureModalInner({
 
   const handleFile = async (file: File) => {
     setFileError(null);
-    if (!file.name.toLowerCase().endsWith(".txt")) {
-      setFileError("Please select a .txt transcript file.");
+    const lower = file.name.toLowerCase();
+    let detectedFormat: "txt" | "vtt" | "json" | null = null;
+    if (lower.endsWith(".txt")) detectedFormat = "txt";
+    else if (lower.endsWith(".vtt")) detectedFormat = "vtt";
+    else if (lower.endsWith(".json")) detectedFormat = "json";
+
+    if (!detectedFormat) {
+      setFileError("Supported formats: .txt, .vtt, and .json.");
       return;
     }
     if (file.size === 0) {
@@ -125,10 +169,13 @@ function CaptureModalInner({
       setFileError("The selected file contains no readable text.");
       return;
     }
+    setFormat(detectedFormat);
     setSelectedFile({ name: file.name, size: file.size });
     setValue("rawTranscript", text, { shouldValidate: true });
     if (!titleHasValue()) {
-      const base = file.name.replace(/\.txt$/i, "").replace(/[-_]+/g, " ");
+      const base = file.name
+        .replace(/\.(txt|vtt|json)$/i, "")
+        .replace(/[-_]+/g, " ");
       setValue("title", base);
     }
   };
@@ -139,6 +186,17 @@ function CaptureModalInner({
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
     }
+  };
+
+  const downloadTemplate = (fmt: "txt" | "vtt" | "json") => {
+    const tpl = SAMPLE_TEMPLATES[fmt];
+    const blob = new Blob([tpl.content], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = tpl.filename;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const onSubmit = async (values: CaptureFormValues) => {
@@ -156,6 +214,7 @@ function CaptureModalInner({
         meeting_date: isoDate,
         participants,
         raw_transcript: values.rawTranscript,
+        format,
         source: activeTab === "manual" ? "meet" : "upload",
       });
       reset();
@@ -189,7 +248,7 @@ function CaptureModalInner({
               Add a meeting
             </h2>
             <p className="text-[13px] text-[#858585]">
-              Upload a transcript or paste your conversation
+              Upload a .txt, .vtt, or .json transcript, or paste your conversation
             </p>
           </div>
           <button
@@ -202,27 +261,44 @@ function CaptureModalInner({
           </button>
         </div>
 
-        <div className="flex shrink-0 gap-1 border-b border-[#2A2A2A] bg-[#161616] px-6 py-2">
-          {(
-            [
-              ["upload", "Upload transcript"],
-              ["paste", "Paste transcript"],
-              ["manual", "Create manually"],
-            ] as const
-          ).map(([tab, label]) => (
-            <button
-              key={tab}
-              type="button"
-              onClick={() => setActiveTab(tab)}
-              className={`rounded-lg px-3 py-1.5 text-[14px] font-medium transition ${
-                activeTab === tab
-                  ? "bg-[#211B3D] text-[#C4B5FD]"
-                  : "text-[#A3A3A3] hover:bg-[#242424] hover:text-[#F5F5F5]"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[#2A2A2A] bg-[#161616] px-6 py-2">
+          <div className="flex gap-1">
+            {(
+              [
+                ["upload", "Upload transcript"],
+                ["paste", "Paste transcript"],
+                ["manual", "Create manually"],
+              ] as const
+            ).map(([tab, label]) => (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => setActiveTab(tab)}
+                className={`rounded-lg px-3 py-1.5 text-[14px] font-medium transition ${
+                  activeTab === tab
+                    ? "bg-[#211B3D] text-[#C4B5FD]"
+                    : "text-[#A3A3A3] hover:bg-[#242424] hover:text-[#F5F5F5]"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div className="hidden items-center gap-1.5 sm:flex">
+            <span className="text-[11px] text-[#858585]">Templates:</span>
+            {(["txt", "vtt", "json"] as const).map((fmt) => (
+              <button
+                key={fmt}
+                type="button"
+                onClick={() => downloadTemplate(fmt)}
+                className="inline-flex items-center gap-1 rounded bg-[#242424] px-2 py-1 text-[11px] uppercase text-[#A3A3A3] hover:text-white"
+              >
+                <Download className="h-2.5 w-2.5" />
+                {fmt}
+              </button>
+            ))}
+          </div>
         </div>
 
         <form
@@ -241,7 +317,7 @@ function CaptureModalInner({
                           {selectedFile.name}
                         </p>
                         <p className="text-xs text-[#A3A3A3]">
-                          {formatBytes(selectedFile.size)}
+                          {formatBytes(selectedFile.size)} · {format.toUpperCase()}
                         </p>
                       </div>
                     </div>
@@ -276,17 +352,17 @@ function CaptureModalInner({
                   >
                     <Upload className="mb-2 h-6 w-6 text-[#A78BFA]" />
                     <p className="text-sm font-medium text-[#F5F5F5]">
-                      Drop a .txt transcript file here or click to browse
+                      Drop a .txt, .vtt, or .json file here or click to browse
                     </p>
                     <p className="mt-1 text-xs text-[#858585]">
-                      Supports [MM:SS] Speaker: text, HH:MM:SS, or plain text (max 2 MB)
+                      Supports WebVTT cues, structured JSON segments, and plain/timestamped text (max 2 MB)
                     </p>
                   </div>
                 )}
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept=".txt,text/plain"
+                  accept=".txt,.vtt,.json,text/plain,text/vtt,application/json"
                   className="hidden"
                   onChange={(e) => {
                     const file = e.target.files?.[0];
@@ -397,17 +473,27 @@ function CaptureModalInner({
             </div>
 
             <div>
-              <div className="mb-1.5 flex items-center justify-between">
+              <div className="mb-1.5 flex items-center justify-between gap-2">
                 <label
                   htmlFor="capture-transcript"
                   className="text-[14px] font-medium text-[#D4D4D4]"
                 >
                   Transcript content
                 </label>
-                <span className="inline-flex items-center gap-1 text-xs text-[#858585]">
-                  <FileText className="h-3.5 w-3.5" />
-                  Example: [00:00] Raksham: Welcome everyone.
-                </span>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs text-[#858585]">Format:</span>
+                  <select
+                    value={format}
+                    onChange={(e) =>
+                      setFormat(e.target.value as "txt" | "vtt" | "json")
+                    }
+                    className="rounded border border-[#2A2A2A] bg-[#242424] px-2 py-0.5 text-xs uppercase text-[#F5F5F5] focus:outline-none"
+                  >
+                    <option value="txt">TXT</option>
+                    <option value="vtt">VTT</option>
+                    <option value="json">JSON</option>
+                  </select>
+                </div>
               </div>
               <textarea
                 id="capture-transcript"
@@ -430,9 +516,12 @@ function CaptureModalInner({
                 {createMeeting.error.message}
               </div>
             )}
+
+            <p className="text-[12px] text-[#858585]">
+              Transcript text is analyzed by the configured AI service to generate summaries, chapters, and action items.
+            </p>
           </div>
 
-          {/* Sticky Footer */}
           <div className="flex shrink-0 items-center justify-end gap-2.5 border-t border-[#2A2A2A] bg-[#161616] px-6 py-3.5">
             <button
               type="button"

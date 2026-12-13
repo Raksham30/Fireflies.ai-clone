@@ -2,14 +2,21 @@
 
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { getInitials } from "@/lib/utils";
-import { useUIModals } from "@/providers/app-providers";
+import { useUIModals, type ThemeMode } from "@/providers/app-providers";
+import { Monitor, Moon, Sun } from "lucide-react";
 
 export default function SettingsPage() {
   const { data: user, isLoading } = useCurrentUser();
-  const { openComingSoon } = useUIModals();
+  const { openComingSoon, theme, setTheme } = useUIModals();
 
   const fullName = user?.name ?? "Raksham Sharma";
   const initials = getInitials(fullName);
+
+  const themeOptions: { value: ThemeMode; label: string; icon: typeof Moon }[] = [
+    { value: "dark", label: "Dark", icon: Moon },
+    { value: "light", label: "Light", icon: Sun },
+    { value: "system", label: "System", icon: Monitor },
+  ];
 
   return (
     <div className="h-full overflow-y-auto p-6">
@@ -69,22 +76,52 @@ export default function SettingsPage() {
           )}
         </div>
 
-        {/* Account Preferences */}
+        {/* Account Preferences & Theme */}
         <div className="rounded-xl border border-[#262626] bg-[#1B1B1B] p-5">
           <h3 className="text-[18px] font-semibold text-[#F5F5F5]">
             Account Preferences
           </h3>
           <p className="mt-1 text-[14px] text-[#858585]">
-            Default meeting visibility, language, and notification settings.
+            Choose your appearance theme and workspace defaults.
           </p>
-          <div className="mt-4 grid grid-cols-1 gap-4 text-[14px] sm:grid-cols-2">
+
+          <div className="mt-4 space-y-4">
             <div>
-              <p className="text-[#858585]">Interface Theme</p>
-              <p className="mt-1 font-medium text-[#F5F5F5]">Dark Mode</p>
+              <p className="mb-2 text-[13px] font-medium text-[#858585]">
+                Appearance Theme
+              </p>
+              <div className="inline-flex rounded-lg border border-[#2A2A2A] bg-[#161616] p-1">
+                {themeOptions.map((opt) => {
+                  const Icon = opt.icon;
+                  const active = theme === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setTheme(opt.value)}
+                      className={`inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-[13px] font-medium transition ${
+                        active
+                          ? "bg-[#211B3D] text-[#C4B5FD]"
+                          : "text-[#A3A3A3] hover:text-[#F5F5F5]"
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5" />
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-            <div>
-              <p className="text-[#858585]">Transcript Language</p>
-              <p className="mt-1 font-medium text-[#F5F5F5]">English (US)</p>
+
+            <div className="grid grid-cols-1 gap-4 border-t border-[#262626] pt-4 text-[14px] sm:grid-cols-2">
+              <div>
+                <p className="text-[#858585]">Transcript Language</p>
+                <p className="mt-1 font-medium text-[#F5F5F5]">English (US)</p>
+              </div>
+              <div>
+                <p className="text-[#858585]">Default Visibility</p>
+                <p className="mt-1 font-medium text-[#F5F5F5]">Private</p>
+              </div>
             </div>
           </div>
         </div>

@@ -33,6 +33,7 @@ export function PrimarySidebar() {
     pathname.startsWith("/meeting-prep") ||
     pathname.startsWith("/tasks");
   const isMeetingsActive = pathname.startsWith("/meetings");
+  const isAnalyticsActive = pathname.startsWith("/analytics");
   const isIntegrationsActive = pathname.startsWith("/integrations");
   const isSettingsActive = pathname.startsWith("/settings");
 
@@ -130,14 +131,13 @@ export function PrimarySidebar() {
 
         <div className="my-1.5 h-px w-5 bg-[#222222]" />
 
-        <button
-          type="button"
+        <Link
+          href="/analytics"
           title="Analytics"
-          onClick={() => openComingSoon("Meeting Analytics")}
-          className={navBtnClass(false)}
+          className={navBtnClass(isAnalyticsActive)}
         >
           <BarChart2 className="h-[18px] w-[18px]" />
-        </button>
+        </Link>
 
         <button
           type="button"

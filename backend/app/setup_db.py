@@ -1,7 +1,8 @@
 from datetime import timedelta
-from sqlalchemy import inspect, select, func
+from sqlalchemy import inspect, select, func, text
 from sqlalchemy.orm import Session
 from .database import engine, DB_FILE
+from .migrations import migrate_db
 from .models import (
     Base,
     Workspace,
@@ -113,15 +114,32 @@ def seed(db):
 
 
 def initialize(bind=engine):
-    existing = set(inspect(bind).get_table_names())
-    if existing and existing != set(Base.metadata.tables):
+    existing = {
+        t
+        for t in inspect(bind).get_table_names()
+        if not t.startswith("search_index")
+    }
+    expected = set(Base.metadata.tables)
+    if existing and not existing.issubset(expected):
         raise RuntimeError(
             "Unexpected schema. Use a fresh DB_PATH or migrate the existing database."
         )
     Base.metadata.create_all(bind)
+    migrate_db(bind)
     with Session(bind) as db, db.begin():
         if db.scalar(select(Workspace.id).limit(1)) is None:
             seed(db)
+    with Session(bind) as db, db.begin():
+        from .services.retrieval.search_index import backfill_search_index_if_empty
+
+        backfill_search_index_if_empty(db)
+    with bind.begin() as conn:
+        from .services.retrieval.search_index import is_fts5_available
+
+        if is_fts5_available(bind):
+            conn.execute(text("INSERT INTO search_index(search_index) VALUES('optimize')"))
+
+    with Session(bind) as db:
         return {
             scope: db.scalar(
                 select(func.count()).select_from(visible_meetings(scope).subquery())

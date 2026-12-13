@@ -12,6 +12,9 @@ class TaskOut(BaseModel):
     assignee_name: str | None = None
     due_date: date | None = None
     is_completed: bool
+    generation_source: str = "manual"
+    source_segment_id: int | None = None
+    is_user_modified: bool = False
     created_at: UTCDatetime
 
 

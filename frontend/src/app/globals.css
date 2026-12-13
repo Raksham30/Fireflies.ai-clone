@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
-:root {
+:root,
+html.dark {
   --ff-sidebar-primary: #0D0D0D;
   --ff-sidebar-secondary: #101010;
   --ff-bg-main: #131313;
@@ -14,6 +15,98 @@
   --ff-text-secondary: #A3A3A3;
   --ff-text-muted: #858585;
   --ff-font-sans: "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+html.light {
+  --ff-sidebar-primary: #F3F4F6;
+  --ff-sidebar-secondary: #F8FAFC;
+  --ff-bg-main: #FFFFFF;
+  --ff-bg-elevated: #F9FAFB;
+  --ff-bg-input: #F1F5F9;
+  --ff-border: #E2E8F0;
+  --ff-accent: #713BEB;
+  --ff-accent-hover: #5E2CD6;
+  --ff-selected-sidebar: #EDE9FE;
+  --ff-text-primary: #0F172A;
+  --ff-text-secondary: #475569;
+  --ff-text-muted: #64748B;
+  color-scheme: light;
+}
+
+/* Light mode surface remapping so existing dark-first components adapt cleanly */
+html.light body,
+html.light .bg-\[\#131313\] {
+  background-color: #FFFFFF !important;
+  color: #0F172A;
+}
+
+html.light .bg-\[\#0D0D0D\] {
+  background-color: #F3F4F6 !important;
+}
+
+html.light .bg-\[\#101010\],
+html.light .bg-\[\#161616\],
+html.light .bg-\[\#171717\],
+html.light .bg-\[\#181818\],
+html.light .bg-\[\#191919\] {
+  background-color: #F8FAFC !important;
+}
+
+html.light .bg-\[\#1B1B1B\],
+html.light .bg-\[\#1E1E1E\],
+html.light .bg-\[\#1F1F1F\] {
+  background-color: #F1F5F9 !important;
+}
+
+html.light .bg-\[\#242424\],
+html.light .bg-\[\#222222\] {
+  background-color: #E2E8F0 !important;
+}
+
+html.light .bg-\[\#211B3D\],
+html.light .bg-\[\#211B3D\]\/50,
+html.light .bg-\[\#211B3D\]\/60,
+html.light .bg-\[\#211B3D\]\/70 {
+  background-color: #EDE9FE !important;
+}
+
+html.light .border-\[\#1F1F1F\],
+html.light .border-\[\#222222\],
+html.light .border-\[\#242424\],
+html.light .border-\[\#262626\],
+html.light .border-\[\#2A2A2A\] {
+  border-color: #E2E8F0 !important;
+}
+
+html.light .text-\[\#F5F5F5\],
+html.light .text-\[\#E5E5E5\],
+html.light .text-\[\#D4D4D4\],
+html.light .text-white {
+  color: #0F172A !important;
+}
+
+html.light .bg-\[\#713BEB\],
+html.light .bg-\[\#713BEB\] *,
+html.light .bg-\[\#4C3575\],
+html.light .bg-\[\#4C3575\] *,
+html.light .bg-red-600,
+html.light .bg-red-600 * {
+  color: #FFFFFF !important;
+}
+
+html.light .text-\[\#A3A3A3\],
+html.light .text-\[\#B5B5B5\] {
+  color: #475569 !important;
+}
+
+html.light .text-\[\#858585\],
+html.light .text-\[\#6B6B6B\] {
+  color: #64748B !important;
+}
+
+html.light .text-\[\#C4B5FD\],
+html.light .text-\[\#A78BFA\] {
+  color: #6D28D9 !important;
 }
 
 @theme inline {
@@ -41,7 +134,6 @@ textarea {
   font-family: inherit;
 }
 
-/* Subtle dark scrollbars matching Fireflies desktop density */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;

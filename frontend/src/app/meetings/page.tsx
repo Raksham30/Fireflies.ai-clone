@@ -13,24 +13,33 @@ import {
   SlidersHorizontal,
   X,
 } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
 import { AskFredPanel } from "@/components/assistant/ask-fred-panel";
 import { MeetingRow } from "@/components/meetings/meeting-row";
 import { EditMeetingModal } from "@/components/modals/edit-meeting-modal";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { useDeleteMeeting, useMeetings } from "@/hooks/use-meetings";
+import { organizationService } from "@/services/organization-service";
 import { useUIModals } from "@/providers/app-providers";
-import type { Meeting, MeetingScope, MeetingSort } from "@/types/api";
+import type { ChatContext, Meeting, MeetingScope, MeetingSort } from "@/types/api";
 
 function MeetingsLibraryContent() {
   const searchParams = useSearchParams();
   const urlScope = (searchParams.get("scope") as MeetingScope | null) || "my";
   const urlSource = searchParams.get("source") || "";
+  const urlFavorites = searchParams.get("favorites") === "true";
+  const urlChannelId = searchParams.get("channelId")
+    ? Number(searchParams.get("channelId"))
+    : undefined;
+
   return (
     <MeetingsLibraryInner
-      key={`${urlScope}-${urlSource}`}
+      key={`${urlScope}-${urlSource}-${urlFavorites}-${urlChannelId ?? ""}`}
       urlScope={urlScope}
       urlSource={urlSource}
+      urlFavorites={urlFavorites}
+      urlChannelId={urlChannelId}
     />
   );
 }
@@ -38,9 +47,13 @@ function MeetingsLibraryContent() {
 function MeetingsLibraryInner({
   urlScope,
   urlSource,
+  urlFavorites,
+  urlChannelId,
 }: {
   urlScope: MeetingScope;
   urlSource: string;
+  urlFavorites: boolean;
+  urlChannelId?: number;
 }) {
   const { data: user } = useCurrentUser();
   const { openCapture } = useUIModals();
@@ -54,6 +67,7 @@ function MeetingsLibraryInner({
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [participantFilter, setParticipantFilter] = useState("");
+  const [tagFilter, setTagFilter] = useState("");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [sort, setSort] = useState<MeetingSort>("newest");
@@ -63,7 +77,12 @@ function MeetingsLibraryInner({
   const [deletingMeeting, setDeletingMeeting] = useState<Meeting | null>(null);
   const [fredOpenMobile, setFredOpenMobile] = useState(false);
 
-  // Debounce search input (300ms)
+  const { data: channels = [] } = useQuery({
+    queryKey: ["channels", ""],
+    queryFn: () => organizationService.listChannels(),
+  });
+  const activeChannel = channels.find((c) => c.id === urlChannelId);
+
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedSearch(searchInput.trim());
@@ -84,6 +103,9 @@ function MeetingsLibraryInner({
   const { data, isLoading, isError, error, refetch } = useMeetings({
     scope: effectiveScope,
     source: urlSource || undefined,
+    favorites_only: urlFavorites || undefined,
+    channel_id: urlChannelId,
+    tag: tagFilter.trim() || undefined,
     search: debouncedSearch || undefined,
     participant: participantFilter.trim() || undefined,
     start_date: startDate || undefined,
@@ -96,6 +118,7 @@ function MeetingsLibraryInner({
   const hasActiveFilters = Boolean(
     debouncedSearch ||
       participantFilter.trim() ||
+      tagFilter.trim() ||
       startDate ||
       endDate ||
       sort !== "newest"
@@ -105,6 +128,7 @@ function MeetingsLibraryInner({
     setSearchInput("");
     setDebouncedSearch("");
     setParticipantFilter("");
+    setTagFilter("");
     setStartDate("");
     setEndDate("");
     setSort("newest");
@@ -116,12 +140,31 @@ function MeetingsLibraryInner({
   const total = data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / 20));
 
-  const contextLabel =
-    urlSource === "upload"
-      ? "# Uploads"
-      : urlScope === "all"
-      ? "# All Meetings"
-      : "# My Meetings";
+  const fredContext: ChatContext = urlChannelId
+    ? { type: "channel", channel_id: urlChannelId }
+    : urlSource === "upload"
+    ? { type: "uploads" }
+    : subTab === "hosted"
+    ? { type: "hosted" }
+    : subTab === "shared"
+    ? { type: "shared" }
+    : urlScope === "all"
+    ? { type: "global" }
+    : { type: "my" };
+
+  const contextLabel = activeChannel
+    ? `# ${activeChannel.name}`
+    : urlFavorites
+    ? "# Favorites"
+    : urlSource === "upload"
+    ? "# Uploads"
+    : subTab === "hosted"
+    ? "# Hosted by me"
+    : subTab === "shared"
+    ? "# Shared with me"
+    : urlScope === "all"
+    ? "# All Meetings"
+    : "# My Meetings";
 
   return (
     <div className="flex h-full w-full overflow-hidden">
@@ -235,7 +278,7 @@ function MeetingsLibraryInner({
 
         {/* Expandable Filter Panel */}
         {filtersOpen && (
-          <div className="grid grid-cols-1 gap-3 border-b border-[#222222] bg-[#161616] px-5 py-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-3 border-b border-[#222222] bg-[#161616] px-5 py-3 sm:grid-cols-2 lg:grid-cols-5">
             <div>
               <label className="mb-1 block text-[11px] text-[#858585]">
                 Participant
@@ -248,6 +291,22 @@ function MeetingsLibraryInner({
                   setPage(1);
                 }}
                 placeholder="e.g. Maya Chen"
+                className="w-full rounded-lg border border-[#2A2A2A] bg-[#242424] px-2.5 py-1.5 text-xs text-[#F5F5F5] placeholder-[#858585] focus:border-[#713BEB] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[11px] text-[#858585]">
+                Tag
+              </label>
+              <input
+                type="text"
+                value={tagFilter}
+                onChange={(e) => {
+                  setTagFilter(e.target.value);
+                  setPage(1);
+                }}
+                placeholder="e.g. Onboarding"
                 className="w-full rounded-lg border border-[#2A2A2A] bg-[#242424] px-2.5 py-1.5 text-xs text-[#F5F5F5] placeholder-[#858585] focus:border-[#713BEB] focus:outline-none"
               />
             </div>
@@ -331,38 +390,29 @@ function MeetingsLibraryInner({
             </div>
           ) : meetings.length === 0 ? (
             <div className="mx-auto mt-16 flex max-w-sm flex-col items-center text-center">
-              {hasActiveFilters ? (
+              {hasActiveFilters || urlFavorites || urlChannelId ? (
                 <>
                   <Filter className="mb-3 h-8 w-8 text-[#858585]" />
                   <h3 className="text-sm font-semibold text-[#F5F5F5]">
-                    No meetings match your filters
+                    No meetings found
                   </h3>
                   <p className="mt-1 text-xs text-[#858585]">
-                    Try adjusting your search query, participant, or date range.
+                    {urlChannelId
+                      ? "Add meetings to this channel from any meeting recap page."
+                      : "Try adjusting your filters or search query."}
                   </p>
-                  <button
-                    type="button"
-                    onClick={clearAllFilters}
-                    className="mt-4 rounded-lg bg-[#242424] px-4 py-2 text-xs font-medium text-[#F5F5F5] hover:bg-[#2E2E2E]"
-                  >
-                    Clear all filters
-                  </button>
+                  {hasActiveFilters && (
+                    <button
+                      type="button"
+                      onClick={clearAllFilters}
+                      className="mt-4 rounded-lg bg-[#242424] px-4 py-2 text-xs font-medium text-[#F5F5F5] hover:bg-[#2E2E2E]"
+                    >
+                      Clear all filters
+                    </button>
+                  )}
                 </>
               ) : (
                 <>
-                  <div className="mb-5 w-full space-y-2 opacity-60">
-                    {["K", "A", "R"].map((letter) => (
-                      <div
-                        key={letter}
-                        className="flex items-center gap-3 rounded-lg border border-[#242424] bg-[#181818] px-3 py-2"
-                      >
-                        <span className="flex h-6 w-6 items-center justify-center rounded bg-[#242424] text-[10px] font-semibold text-[#858585]">
-                          {letter}
-                        </span>
-                        <div className="h-2 w-28 rounded bg-[#262626]" />
-                      </div>
-                    ))}
-                  </div>
                   <h3 className="text-sm font-semibold text-[#F5F5F5]">
                     Looks like you haven&apos;t recorded a meeting yet
                   </h3>
@@ -432,10 +482,9 @@ function MeetingsLibraryInner({
 
       {/* Right-side Ask Fred Panel (~28% width on desktop) */}
       <div className="hidden h-full w-[28%] min-w-[290px] max-w-[380px] shrink-0 xl:block">
-        <AskFredPanel contextLabel={contextLabel} />
+        <AskFredPanel context={fredContext} contextLabel={contextLabel} />
       </div>
 
-      {/* Collapsible Ask Fred Drawer on smaller screens */}
       {fredOpenMobile && (
         <div className="fixed inset-0 z-50 flex justify-end xl:hidden">
           <div
@@ -444,6 +493,7 @@ function MeetingsLibraryInner({
           />
           <div className="relative z-10 h-full w-80 max-w-full">
             <AskFredPanel
+              context={fredContext}
               contextLabel={contextLabel}
               onClose={() => setFredOpenMobile(false)}
             />
